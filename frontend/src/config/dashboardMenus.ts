@@ -14,8 +14,8 @@ export const menuItemsMap: Record<string, MenuItem> = {
   // Sistema (Sidebar)
   'dashboard': { id: 'dashboard', label: 'Panel Principal', icon: 'dashboard' },
   'usuarios': { id: 'users', label: 'Usuarios', icon: 'people', requiredPermission: '/usuarios' },
-  'permisos': { id: 'permissions', label: 'Permisos', icon: 'security', requiredPermission: '/permisos' },
-  'roles': { id: 'roles', label: 'Roles', icon: 'badge', requiredPermission: '/roles' },
+  'permisos': { id: 'permisos', label: 'Permisos', icon: 'security' },
+  'analytics': { id: 'analytics', label: 'Analíticas', icon: 'analytics', requiredPermission: '/analitica' },
   'paginas': { id: 'pages', label: 'Páginas', icon: 'description', requiredPermission: '/paginas' },
   
   // Básico (Sidebar) - Tablas independientes
@@ -45,7 +45,7 @@ export const menuItemsMap: Record<string, MenuItem> = {
 
 // Categorías de menús
 export const menuCategories = {
-  system: ['dashboard', 'usuarios', 'permisos', 'roles', 'paginas', 'usuario-rol'],
+  system: ['dashboard', 'usuarios', 'permisos', 'analytics'],
   basic: ['periodos', 'asignaturas', 'grados', 'jornadas', 'aniolectivo', 'estados-anio', 'tipos-identificacion', 'ubicacion'],
   academic: ['personas', 'docentes', 'grupos', 'matriculas', 'calificaciones', 'fallas', 'asistencia', 'boletines', 'nota', 'docente-asignatura'],
   // Las opciones académicas del top bar

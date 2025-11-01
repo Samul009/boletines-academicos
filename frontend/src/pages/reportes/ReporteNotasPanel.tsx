@@ -59,6 +59,7 @@ interface EstudianteNotaRow {
   calificacion_actual?: Nullable<number>;
   total_fallas?: number;
   total_fallas_justificadas?: number;
+  total_fallas_injustificadas?: number;
 
   notaEditable: string;
   error?: string;
@@ -85,7 +86,14 @@ interface ClasePeriodoResponse {
     calificacion_actual?: Nullable<number>;
     total_fallas?: number;
     total_fallas_justificadas?: number;
+    total_fallas_injustificadas?: number;
   }>;
+}
+
+interface FallaDetalle {
+  id_falla: number;
+  fecha_falla: string;
+  es_justificada: boolean;
 }
 
 interface ResumenNotas {
@@ -107,7 +115,7 @@ const parseFecha = (value: string): Date => {
 
 const ReporteNotasPanel: React.FC = () => {
   const { state } = useAppContext();
-  const { get: apiGet, post: apiPost, put: apiPut } = useApi();
+  const { get: apiGet, post: apiPost, put: apiPut, delete: apiDelete } = useApi();
   const permissions = usePermissions();
 
   const [anioLectivoActivo, setAnioLectivoActivo] = useState<Nullable<AnioLectivoActivoInfo>>(null);
@@ -139,6 +147,27 @@ const ReporteNotasPanel: React.FC = () => {
 
   const [filtroBusqueda, setFiltroBusqueda] = useState<string>('');
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'con-nota' | 'sin-nota'>('todos');
+
+  const [fallasModal, setFallasModal] = useState<{
+    visible: boolean;
+    estudiante: Nullable<EstudianteNotaRow>;
+    fallas: FallaDetalle[];
+    loading: boolean;
+    submitting: boolean;
+    error: string;
+  }>({
+    visible: false,
+    estudiante: null,
+    fallas: [],
+    loading: false,
+    submitting: false,
+    error: '',
+  });
+
+  const [fallasForm, setFallasForm] = useState<{ fecha: string; esJustificada: boolean }>({
+    fecha: '',
+    esJustificada: false,
+  });
 
   const loadAnioLectivoActivo = useCallback(async (): Promise<Nullable<AnioLectivoActivoInfo>> => {
     setLoadingAnio(true);
@@ -494,6 +523,7 @@ const ReporteNotasPanel: React.FC = () => {
           calificacion_actual: notaFuente,
         total_fallas: est.total_fallas ?? 0,
         total_fallas_justificadas: est.total_fallas_justificadas ?? 0,
+        total_fallas_injustificadas: est.total_fallas_injustificadas ?? Math.max((est.total_fallas ?? 0) - (est.total_fallas_justificadas ?? 0), 0),
           notaEditable:
             notaFuente !== null && notaFuente !== undefined
               ? Number(notaFuente).toFixed(1)
@@ -554,7 +584,6 @@ const ReporteNotasPanel: React.FC = () => {
 
   const anioEstadoValor = obtenerEstadoValor(anioLectivoActivo?.estado);
   const periodoEstadoValor = obtenerEstadoValor(periodoSeleccionado?.estado);
-  const periodoSeleccionadoEstado = periodoEstadoValor;
   const puedeCambiarPeriodo = permissions.canOverridePeriodo();
   const puedeEditarNotas = useMemo(
     () => permissions.canEditNotas(anioEstadoValor, periodoEstadoValor),
@@ -620,6 +649,205 @@ const ReporteNotasPanel: React.FC = () => {
   const actualizarEstudiante = (idPersona: number, updater: (est: EstudianteNotaRow) => EstudianteNotaRow) => {
     setEstudiantes((prev) => prev.map((est) => (est.id_persona === idPersona ? updater(est) : est)));
   };
+
+  const toISODate = (valor?: string | Date | null): string => {
+    if (!valor) return '';
+    const fecha = valor instanceof Date ? valor : new Date(valor);
+    if (Number.isNaN(fecha.getTime())) return '';
+    return fecha.toISOString().split('T')[0];
+  };
+
+  const clampFechaPeriodo = (valor: string, periodo?: PeriodoAcademicoItem | null): string => {
+    if (!periodo) return valor;
+    const inicio = toISODate(periodo.fecha_inicio);
+    const fin = toISODate(periodo.fecha_fin);
+    let fecha = valor;
+    if (inicio && (!fecha || fecha < inicio)) {
+      fecha = inicio;
+    }
+    if (fin && fecha > fin) {
+      fecha = fin;
+    }
+    return fecha;
+  };
+
+  const formatearFechaCorta = (valor: string): string => {
+    const fecha = new Date(valor);
+    if (Number.isNaN(fecha.getTime())) return valor;
+    return fecha.toLocaleDateString('es-CO', {
+      day: '2-digit',
+      month: 'short',
+    });
+  };
+
+  const actualizarContadoresFallas = (idPersona: number, fallasLista: FallaDetalle[]) => {
+    const justificadas = fallasLista.filter((f) => f.es_justificada).length;
+    actualizarEstudiante(idPersona, (est) => ({
+      ...est,
+      total_fallas: fallasLista.length,
+      total_fallas_justificadas: justificadas,
+      total_fallas_injustificadas: fallasLista.length - justificadas,
+    }));
+  };
+
+  const cargarFallasEstudiante = async (
+    estudianteObjetivo: EstudianteNotaRow,
+    periodo: PeriodoAcademicoItem,
+    asignacion: AsignacionDocente
+  ) => {
+    setFallasModal((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const params = new URLSearchParams();
+      params.set('persona_id', String(estudianteObjetivo.id_persona));
+      params.set('asignatura_id', String(asignacion.id_asignatura));
+
+      const fechaDesde = toISODate(periodo.fecha_inicio);
+      const fechaHasta = toISODate(periodo.fecha_fin);
+      if (fechaDesde) params.set('fecha_desde', fechaDesde);
+      if (fechaHasta) params.set('fecha_hasta', fechaHasta);
+
+      const respuesta = await apiGet<any[]>(`/fallas?${params.toString()}`);
+      const fallasListado: FallaDetalle[] = (respuesta || [])
+        .map((falla: any) => ({
+          id_falla: falla.id_falla,
+          fecha_falla: toISODate(falla.fecha_falla) || toISODate(periodo.fecha_inicio),
+          es_justificada: Boolean(falla.es_justificada),
+        }))
+        .sort((a, b) => (a.fecha_falla > b.fecha_falla ? 1 : a.fecha_falla < b.fecha_falla ? -1 : 0));
+
+      setFallasModal((prev) => ({
+        ...prev,
+        fallas: fallasListado,
+        loading: false,
+        error: '',
+      }));
+
+      actualizarContadoresFallas(estudianteObjetivo.id_persona, fallasListado);
+    } catch (error: any) {
+      console.error('Error cargando fallas', error);
+      setFallasModal((prev) => ({
+        ...prev,
+        loading: false,
+        error: error?.message || 'No se pudieron cargar las fallas.',
+      }));
+    }
+  };
+
+  const handleOpenFallasModal = (estudiante: EstudianteNotaRow) => {
+    if (!asignacionSeleccionada) {
+      alert('Selecciona una asignación antes de gestionar fallas.');
+      return;
+    }
+    if (!periodoSeleccionado) {
+      alert('Selecciona un período académico antes de gestionar fallas.');
+      return;
+    }
+
+    const fechaBase = clampFechaPeriodo(toISODate(new Date()), periodoSeleccionado)
+      || clampFechaPeriodo(toISODate(periodoSeleccionado.fecha_inicio), periodoSeleccionado)
+      || '';
+
+    setFallasForm({
+      fecha: fechaBase,
+      esJustificada: false,
+    });
+
+    setFallasModal({
+      visible: true,
+      estudiante,
+      fallas: [],
+      loading: true,
+      submitting: false,
+      error: '',
+    });
+
+    cargarFallasEstudiante(estudiante, periodoSeleccionado, asignacionSeleccionada);
+  };
+
+  const handleCloseFallasModal = () => {
+    setFallasModal({
+      visible: false,
+      estudiante: null,
+      fallas: [],
+      loading: false,
+      submitting: false,
+      error: '',
+    });
+  };
+
+  const handleRegistrarFalla = async () => {
+    if (!fallasModal.estudiante || !asignacionSeleccionada || !periodoSeleccionado) {
+      return;
+    }
+
+    if (!fallasModal.estudiante.id_calificacion) {
+      setFallasModal((prev) => ({
+        ...prev,
+        error: 'Guarda una nota para este estudiante antes de registrar fallas.',
+      }));
+      return;
+    }
+
+    const fechaNormalizada = clampFechaPeriodo(
+      fallasForm.fecha || toISODate(new Date()),
+      periodoSeleccionado
+    );
+
+    if (!fechaNormalizada) {
+      setFallasModal((prev) => ({ ...prev, error: 'Selecciona una fecha válida dentro del período.' }));
+      return;
+    }
+
+    const payload = {
+      id_calificacion: fallasModal.estudiante.id_calificacion,
+      id_persona: fallasModal.estudiante.id_persona,
+      id_asignatura: asignacionSeleccionada.id_asignatura,
+      fecha_falla: fechaNormalizada,
+      es_justificada: fallasForm.esJustificada,
+    };
+
+    setFallasModal((prev) => ({ ...prev, submitting: true, error: '' }));
+    try {
+      await apiPost('/fallas', payload);
+      setFallasForm((prev) => ({ ...prev, fecha: fechaNormalizada }));
+      await cargarFallasEstudiante(fallasModal.estudiante, periodoSeleccionado, asignacionSeleccionada);
+    } catch (error: any) {
+      console.error('Error registrando falla', error);
+      setFallasModal((prev) => ({
+        ...prev,
+        error: error?.message || 'No se pudo registrar la falla.',
+      }));
+    } finally {
+      setFallasModal((prev) => ({ ...prev, submitting: false }));
+    }
+  };
+
+  const handleEliminarFalla = async (idFalla: number) => {
+    if (!fallasModal.estudiante || !asignacionSeleccionada || !periodoSeleccionado) {
+      return;
+    }
+
+    if (!window.confirm('¿Eliminar esta falla?')) {
+      return;
+    }
+
+    setFallasModal((prev) => ({ ...prev, submitting: true, error: '' }));
+    try {
+      await apiDelete(`/fallas/${idFalla}`);
+      await cargarFallasEstudiante(fallasModal.estudiante, periodoSeleccionado, asignacionSeleccionada);
+    } catch (error: any) {
+      console.error('Error eliminando falla', error);
+      setFallasModal((prev) => ({
+        ...prev,
+        error: error?.message || 'No se pudo eliminar la falla.',
+      }));
+    } finally {
+      setFallasModal((prev) => ({ ...prev, submitting: false }));
+    }
+  };
+
+  const periodoFechaInicio = toISODate(periodoSeleccionado?.fecha_inicio);
+  const periodoFechaFin = toISODate(periodoSeleccionado?.fecha_fin);
 
   const handleNotaInputChange = (idPersona: number, valor: string) => {
     actualizarEstudiante(idPersona, (est) => ({
@@ -1041,6 +1269,9 @@ const ReporteNotasPanel: React.FC = () => {
                   {estudiantesFiltrados.map((estudiante, index) => {
                     const notaBaja = estudiante.calificacion_actual !== undefined && estudiante.calificacion_actual !== null && estudiante.calificacion_actual < 3;
                     const notaAlta = estudiante.calificacion_actual !== undefined && estudiante.calificacion_actual !== null && estudiante.calificacion_actual >= 4.5;
+                    const totalFallas = estudiante.total_fallas ?? 0;
+                    const fallasJustificadas = estudiante.total_fallas_justificadas ?? 0;
+                    const fallasInjustificadas = estudiante.total_fallas_injustificadas ?? Math.max(totalFallas - fallasJustificadas, 0);
 
                     return (
                       <tr key={estudiante.id_persona}>
@@ -1072,18 +1303,29 @@ const ReporteNotasPanel: React.FC = () => {
                         </td>
                         <td>
                           <div className="fallas-info">
-                            <span>Total: {estudiante.total_fallas || 0}</span>
-                            <span>Justificadas: {estudiante.total_fallas_justificadas || 0}</span>
+                            <span className="fallas-pill fallas-pill__total">Total: {totalFallas}</span>
+                            <span className="fallas-pill fallas-pill__justificadas">Justificadas: {fallasJustificadas}</span>
+                            <span className="fallas-pill fallas-pill__injustificadas">Injustificadas: {fallasInjustificadas}</span>
                           </div>
                         </td>
                         <td>
-                          <button
-                            className="btn btn-secondary"
-                            onClick={() => guardarNota(estudiante)}
-                            disabled={!puedeEditarNotas || estudiante.estaGuardando}
-                          >
-                            {estudiante.estaGuardando ? 'Guardando…' : 'Guardar'}
-                          </button>
+                          <div className="acciones-buttons">
+                            <button
+                              className="btn btn-outline"
+                              type="button"
+                              onClick={() => handleOpenFallasModal(estudiante)}
+                              disabled={!asignacionSeleccionada || !periodoSeleccionado || fallasModal.submitting}
+                            >
+                              Fallas
+                            </button>
+                            <button
+                              className="btn btn-secondary"
+                              onClick={() => guardarNota(estudiante)}
+                              disabled={!puedeEditarNotas || estudiante.estaGuardando}
+                            >
+                              {estudiante.estaGuardando ? 'Guardando…' : 'Guardar'}
+                            </button>
+                          </div>
                           {estudiante.ultimaActualizacion && (
                             <small className="ultima-actualizacion">
                               Actualizado {estudiante.ultimaActualizacion.toLocaleTimeString()}
@@ -1100,6 +1342,103 @@ const ReporteNotasPanel: React.FC = () => {
             <div className="alert alert-info">No hay estudiantes que coincidan con los filtros actuales.</div>
           )}
         </section>
+      )}
+
+      {fallasModal.visible && fallasModal.estudiante && (
+        <div className="fallas-modal-overlay" role="dialog" aria-modal="true">
+          <div className="fallas-modal">
+            <button
+              type="button"
+              className="fallas-modal__close"
+              onClick={handleCloseFallasModal}
+              aria-label="Cerrar"
+            >
+              ×
+            </button>
+            <h3>Fallas de {fallasModal.estudiante.nombre} {fallasModal.estudiante.apellido}</h3>
+            {periodoSeleccionado && (
+              <p className="fallas-modal__subtitle">
+                Período: {periodoSeleccionado.nombre_periodo}
+                {periodoFechaInicio && periodoFechaFin && (
+                  <span> • {periodoFechaInicio} — {periodoFechaFin}</span>
+                )}
+              </p>
+            )}
+
+            {fallasModal.error && <div className="alert alert-error">{fallasModal.error}</div>}
+            {!fallasModal.estudiante.id_calificacion && (
+              <div className="alert alert-warning">
+                Guarda una nota para este estudiante antes de registrar fallas.
+              </div>
+            )}
+
+            <div className="fallas-form">
+              <label htmlFor="fallas-fecha">Fecha de la falla</label>
+              <input
+                id="fallas-fecha"
+                type="date"
+                value={fallasForm.fecha}
+                min={periodoFechaInicio || undefined}
+                max={periodoFechaFin || undefined}
+                onChange={(event) => setFallasForm((prev) => ({ ...prev, fecha: event.target.value }))}
+                disabled={fallasModal.submitting || !fallasModal.estudiante.id_calificacion}
+              />
+
+              <label htmlFor="fallas-tipo">Tipo de falla</label>
+              <select
+                id="fallas-tipo"
+                value={fallasForm.esJustificada ? 'justificada' : 'injustificada'}
+                onChange={(event) =>
+                  setFallasForm((prev) => ({
+                    ...prev,
+                    esJustificada: event.target.value === 'justificada',
+                  }))
+                }
+                disabled={fallasModal.submitting || !fallasModal.estudiante.id_calificacion}
+              >
+                <option value="injustificada">Injustificada</option>
+                <option value="justificada">Justificada</option>
+              </select>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleRegistrarFalla}
+                disabled={fallasModal.submitting || !fallasModal.estudiante.id_calificacion}
+              >
+                {fallasModal.submitting ? 'Procesando…' : 'Registrar falla'}
+              </button>
+            </div>
+
+            <div className="fallas-list">
+              {fallasModal.loading ? (
+                <div className="loading">Cargando fallas…</div>
+              ) : fallasModal.fallas.length ? (
+                fallasModal.fallas.map((falla) => (
+                  <div
+                    key={falla.id_falla}
+                    className={`falla-item ${falla.es_justificada ? 'falla-item--justificada' : 'falla-item--injustificada'}`}
+                  >
+                    <div>
+                      <strong>{formatearFechaCorta(falla.fecha_falla)}</strong>
+                      <span>{falla.es_justificada ? 'Justificada' : 'Injustificada'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-link"
+                      onClick={() => handleEliminarFalla(falla.id_falla)}
+                      disabled={fallasModal.submitting}
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="fallas-empty">No hay fallas registradas en este período.</div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

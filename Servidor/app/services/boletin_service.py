@@ -64,6 +64,7 @@ def _normalizar_estado(valor: str | None) -> str:
     return valor.lower()
 
 
+
 def obtener_contexto_boletin(
     db: Session,
     grupo_id: int,
@@ -104,7 +105,7 @@ def obtener_contexto_boletin(
     estudiante_ids = [persona.id_persona for persona, _ in estudiantes_rows]
 
     # Asignaturas asignadas al grupo (incluyendo asignaciones por grado sin grupo específico)
-    asignaciones: List[DocenteAsignatura] = (
+    asignaciones_crudas: List[DocenteAsignatura] = (
         db.query(DocenteAsignatura)
         .join(Asignatura)
         .filter(
@@ -121,8 +122,29 @@ def obtener_contexto_boletin(
         .all()
     )
 
-    if not asignaciones:
+    if not asignaciones_crudas:
         raise HTTPException(status_code=400, detail="No hay asignaturas asignadas a este grupo para el año lectivo seleccionado")
+
+    # Consolidar asignaciones por asignatura, prefiriendo la específica del grupo si existe
+    asignaciones_por_asignatura: Dict[int, DocenteAsignatura] = {}
+    for asignacion in asignaciones_crudas:
+        key = asignacion.id_asignatura
+        actual = asignaciones_por_asignatura.get(key)
+        if actual is None:
+            asignaciones_por_asignatura[key] = asignacion
+            continue
+
+        # Si el actual es general (sin grupo) y el nuevo es específico, reemplazar
+        if actual.id_grupo is None and asignacion.id_grupo == grupo_id:
+            asignaciones_por_asignatura[key] = asignacion
+            continue
+
+        # Si ambos son específicos, mantener el primero (evita duplicados exactos)
+        # En caso de que el nuevo sea general y ya exista uno específico, ignorarlo
+        # Si ambos son generales, mantener el primero
+
+    asignaciones = list(asignaciones_por_asignatura.values())
+    asignaciones.sort(key=lambda asig: asig.asignatura.nombre_asignatura.strip().lower())
 
     asignatura_ids = [asig.id_asignatura for asig in asignaciones]
 
@@ -237,7 +259,6 @@ def obtener_contexto_boletin(
     }
 
     return context
-
 
 def generar_boletin_docx(db: Session, grupo_id: int, periodo_id: int) -> Tuple[BytesIO, str]:
     context = obtener_contexto_boletin(db, grupo_id, periodo_id)

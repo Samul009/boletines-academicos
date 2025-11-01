@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, aliased, joinedload
 from sqlalchemy.sql import func, and_, select
-from sqlalchemy import or_
+from sqlalchemy import or_, case
 from typing import List, Optional, Tuple
 from datetime import datetime
 from pydantic import BaseModel
@@ -39,6 +39,7 @@ class EstudianteNotaSchema(BaseModel):
     id_calificacion: Optional[int] = None
     total_fallas: Optional[int] = 0
     total_fallas_justificadas: Optional[int] = 0
+    total_fallas_injustificadas: Optional[int] = 0
 
     class Config:
         from_attributes = True
@@ -268,7 +269,18 @@ def obtener_clase_con_notas_y_fallas(
             Calificacion.id_calificacion.label('id_calificacion'),
             Calificacion.calificacion_numerica.label('calificacion_numerica'),
             func.count(Falla.id_falla).label("total_fallas"),
-            func.sum(func.if_(Falla.es_justificada, 1, 0)).label("total_fallas_justificadas")
+            func.sum(
+                case(
+                    (Falla.es_justificada == True, 1),
+                    else_=0
+                )
+            ).label("total_fallas_justificadas"),
+            func.sum(
+                case(
+                    (Falla.es_justificada == False, 1),
+                    else_=0
+                )
+            ).label("total_fallas_injustificadas")
         )
         .join(Matricula, Matricula.id_persona == Persona.id_persona)
         .outerjoin(Calificacion,
@@ -277,7 +289,6 @@ def obtener_clase_con_notas_y_fallas(
                 Calificacion.id_asignatura == da.id_asignatura,
                 Calificacion.id_periodo == id_periodo,
                 Calificacion.id_anio_lectivo == da.id_anio_lectivo,
-                *([Calificacion.id_usuario == id_usuario_docente] if id_usuario_docente else []),
                 Calificacion.fecha_eliminacion.is_(None)
             )
         )
@@ -343,8 +354,9 @@ def obtener_clase_con_notas_y_fallas(
                 foto=e.foto,
                 id_calificacion=e.id_calificacion,
                 calificacion_actual=float(e.calificacion_numerica) if e.calificacion_numerica else None,
-                total_fallas=int(e.total_fallas),
-                total_fallas_justificadas=int(e.total_fallas_justificadas or 0)
+                total_fallas=int(e.total_fallas or 0),
+                total_fallas_justificadas=int(e.total_fallas_justificadas or 0),
+                total_fallas_injustificadas=int(e.total_fallas_injustificadas or 0)
             ) for e in estudiantes_data
         ]
     )

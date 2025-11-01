@@ -23,7 +23,8 @@ import AsignaturasUnificado from '../../pages/adminacademica/AsignaturasUnificad
 import GradoAsignaturaManager_Simple from '../../pages/adminacademica/GradoAsignaturaManager_Simple';
 import GestorAcademicoCompleto from '../../pages/adminacademica/GestorAcademicoCompleto';
 import Reportes from '../../pages/reportes/Reportes';
-import UsuarioRolCRUD from '../../pages/Admin/UsuarioRolCRUD';
+import { UsuarioRolCRUD, UsuariosCRUD, RolesCRUD, PermisosModule, AnalyticsModule } from '../../pages/Admin';
+import '../../pages/Admin/UsuariosCRUD.css';
 import './GenericDashboard.css';
 
 interface MenuItem {
@@ -476,8 +477,24 @@ const GenericDashboard: React.FC<DashboardProps> = ({
               <Reportes />
             )}
 
+            {activeSection === 'users' && (
+              <UsuariosCRUD />
+            )}
+
+            {activeSection === 'roles' && (
+              <RolesCRUD />
+            )}
+
             {activeSection === 'usuario-rol' && (
               <UsuarioRolCRUD />
+            )}
+
+            {activeSection === 'permisos' && (
+              <PermisosModule />
+            )}
+
+            {activeSection === 'analytics' && (
+              <AnalyticsModule />
             )}
 
             {/* Renderizar CRUDs de basicacademico */}

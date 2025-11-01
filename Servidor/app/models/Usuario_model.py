@@ -36,7 +36,6 @@ class PersonaSimple(BaseModel):
 class UsuarioBase(BaseModel):
     username: str
     es_docente: bool = False
-    es_director_grupo: bool = False
     id_persona: Optional[int] = None
 
 class UsuarioCreate(UsuarioBase):
@@ -46,14 +45,12 @@ class UsuarioUpdate(BaseModel):
     username: Optional[str] = None
     password: Optional[str] = None
     es_docente: Optional[bool] = None
-    es_director_grupo: Optional[bool] = None
     id_persona: Optional[int] = None
 
 class Usuario(UsuarioBase):
     id_usuario: int
     password: str  # Agregar password explícitamente para el esquema
     es_docente: bool = False  # Campo para verificar si es docente
-    es_director_grupo: bool = False  # Campo para verificar si es director de grupo
     # 🚨 NUEVO CAMPO: Lista de permisos del usuario (el campo clave)
     permisos: List[PermisoSalida] = []
     # 🚨 NUEVO CAMPO: Lista de roles del usuario (nombres de roles)

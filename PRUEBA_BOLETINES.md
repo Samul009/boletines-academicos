@@ -2,8 +2,7 @@
 
 ## ✅ **Configuración Completada:**
 
-### Backend:
-- ✅ Dependencias instaladas: `docxtpl`, `python-docx`, `lxml`
+- ✅ Dependencias instaladas: `docxtpl`, `python-docx`, `lxml`, `jinja2`
 - ✅ Configuración en `config.py`: `BOLETIN_TEMPLATE_PATH`
 - ✅ Servicio implementado: `boletin_service.py`
 - ✅ Endpoint disponible: `GET /boletines/grupos/{grupo_id}/periodo/{periodo_id}/docx`
@@ -12,7 +11,7 @@
 
 ### Frontend:
 - ✅ Componente `GenerarBoletines.tsx` configurado
-- ✅ Botón "Descargar Word" implementado
+- ✅ Botón "Descargar Boletines en PDF" implementado
 - ✅ Permisos configurados en `usePermissions.ts`
 - ✅ Prefill automático desde parámetros URL
 
@@ -31,7 +30,7 @@ python main.py
 2. Hacer clic en el botón "Boletín" de cualquier tarjeta de grado
 3. Verificar que se abra `GenerarBoletines` con filtros pre-llenados
 4. Completar los filtros faltantes (grupo, período)
-5. Hacer clic en "Descargar Word"
+5. Hacer clic en "Descargar Boletines"
 
 ### 3. Verificar Descarga
 - Debe descargarse un archivo `.docx`
@@ -41,7 +40,7 @@ python main.py
 ## 🔧 **Solución de Problemas:**
 
 ### Error: "No se encontró la plantilla"
-- Verificar que existe: `BOLETINES TERCERO PRIMER PERIODO REVISADO.docx` en la raíz
+- Verificar que existe `BOLETINES TERCERO PRIMER PERIODO REVISADO.docx` en la raíz del proyecto
 - Verificar permisos de lectura del archivo
 
 ### Error: "Grupo no encontrado" o "Período no encontrado"
@@ -53,8 +52,8 @@ python main.py
 - Verificar en la tabla `permisos` y `usuario_permisos`
 
 ### Plantilla no se llena correctamente
-- Editar la plantilla `.docx` y agregar los marcadores de Jinja2
-- Usar el archivo `PLANTILLA_BOLETIN_EJEMPLO.md` como referencia
+- Edita el archivo `.docx` con los marcadores Jinja2 y vuelve a colocarlo en la ruta configurada
+- Usa Word para mantener los estilos originales
 
 ## 📋 **Checklist Final:**
 
@@ -64,14 +63,13 @@ python main.py
 - [ ] Usuario tiene permisos `/boletin`
 - [ ] Datos de prueba: grupos, períodos, estudiantes, notas
 - [ ] Frontend carga correctamente
-- [ ] Botón "Descargar Word" funciona
-- [ ] Archivo se descarga y abre correctamente
+- [ ] Botón "Descargar Boletines" funciona
+- [ ] Archivo Word se descarga y abre correctamente
 
 ## 🎯 **Próximos Pasos:**
 
-1. **Editar Plantilla:** Agregar marcadores Jinja2 según `PLANTILLA_BOLETIN_EJEMPLO.md`
-2. **Probar con Datos Reales:** Usar grupos y períodos con estudiantes matriculados
-3. **Personalizar Diseño:** Ajustar la plantilla según necesidades institucionales
-4. **Agregar PDF (Opcional):** Implementar conversión a PDF si se requiere
+1. **Personalizar la Plantilla Word:** Ajusta `BOLETINES TERCERO PRIMER PERIODO REVISADO.docx` con el diseño institucional
+2. **Probar con Datos Reales:** Usa grupos y períodos con estudiantes matriculados
+3. **Afinar Estilos:** Ajusta formatos y tablas en Word según lo necesites
 
 ## 🚀 **¡El sistema está listo para usar!**

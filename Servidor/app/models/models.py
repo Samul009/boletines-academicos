@@ -110,7 +110,6 @@ class Usuario(Base):
     username = Column(String(50), unique=True, nullable=False)
     password = Column(String(255), nullable=False)
     es_docente = Column(Boolean, default=False)
-    # es_director_grupo removido - se verifica consultando la tabla grupo directamente
     fecha_creacion = Column(DateTime, server_default=text("CURRENT_TIMESTAMP"))
     fecha_actualizacion = Column(DateTime, nullable=True)
     fecha_eliminacion = Column(DateTime, nullable=True)

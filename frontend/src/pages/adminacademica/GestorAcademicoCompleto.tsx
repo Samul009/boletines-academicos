@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import GradosAnioCard from '../../components/GestorAcademico/GradosAnioCard';
 import GruposView from '../../components/GestorAcademico/GruposView';
 
@@ -60,6 +61,7 @@ interface GradoAnioItem {
 }
 
 const GestorAcademicoCompleto: React.FC = () => {
+  const navigate = useNavigate();
   const [grados, setGrados] = useState<Grado[]>([]);
   const [aniosLectivos, setAniosLectivos] = useState<AnioLectivo[]>([]);
   const [asignaturas, setAsignaturas] = useState<Asignatura[]>([]);
@@ -279,8 +281,12 @@ const GestorAcademicoCompleto: React.FC = () => {
   };
 
   const abrirBoletin = (grado: Grado, anio: AnioLectivo) => {
-    // TODO: Implementar generación de boletines
-    alert(`Funcionalidad de Boletín para ${grado.nombre_grado}° - ${grado.nivel} (${anio.anio})\n\nEsta funcionalidad se implementará en el panel de Reporte de Notas.`);
+    const params = new URLSearchParams();
+    params.set('section', 'generar-boletines');
+    params.set('grado', String(grado.id_grado));
+    params.set('anio', String(anio.id_anio_lectivo));
+
+    navigate(`/admin/dashboard?${params.toString()}`);
   };
 
   const volverALista = () => {

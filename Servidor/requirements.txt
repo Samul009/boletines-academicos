@@ -11,10 +11,9 @@ psycopg2-binary
 python-dotenv
 openpyxl
 sendgrid
-pandas 
-jinja2     
-certifi
+pandas
+jinja2
 docxtpl
 python-docx
 lxml
-  
+certifi
