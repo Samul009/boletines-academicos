@@ -2,7 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AppProvider } from './context/AppProvider';
 import Layout from './components/Layout/Layout';
-import UserProfile from './pages/Profile/UserProfile';
+import MiPerfil from './pages/MiPerfil';
 
 // Pages
 import Home from './pages/Home/Home';
@@ -41,7 +41,7 @@ const App: React.FC = () => {
             <Route path="/docente/dashboard" element={<DocenteDashboard />} />
             <Route path="/developer/dashboard" element={<DeveloperDashboard />} />
             {/* Perfil */}
-            <Route path="/mi-perfil" element={<UserProfile />} />
+            <Route path="/mi-perfil" element={<MiPerfil />} />
             
             {/* Todas las rutas /basic/* van al AdminDashboard (que mantiene los menús) */}
             <Route path="/basic/*" element={<AdminDashboard />} />

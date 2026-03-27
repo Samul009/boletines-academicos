@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApi } from '../../hooks/useApi';
 import { usePermissions } from '../../hooks/usePermissions';
-import { useAppContext } from '../../context';
 import './GenerarBoletines.css';
+import BoletinHtmlTemplate, { BoletinContext, boletinHtmlStyles } from './BoletinHtmlTemplate';
 
 type OpcionBasica = {
   id: number;
@@ -28,7 +28,7 @@ interface GrupoItem {
 }
 
 interface MensajeEstado {
-  tipo: 'error' | 'info' | 'success';
+  tipo: 'error' | 'info' | 'success' | 'warning';
   texto: string;
 }
 
@@ -45,14 +45,8 @@ const normalizarEstado = (valor: any): string => {
 const GenerarBoletines: React.FC = () => {
   const { get } = useApi();
   const permissions = usePermissions();
-  const { state } = useAppContext();
   const location = useLocation();
   const navigate = useNavigate();
-
-  const apiBaseUrl = useMemo(() => {
-    const base = state.systemInfo?.apiUrl || import.meta.env.VITE_API_URL || 'http://localhost:8000';
-    return base.replace(/\/$/, '');
-  }, [state.systemInfo?.apiUrl]);
 
   const canOverridePeriodo = permissions.canOverridePeriodo();
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -67,21 +61,22 @@ const GenerarBoletines: React.FC = () => {
   const [aniosLectivos, setAniosLectivos] = useState<OpcionBasica[]>([]);
   const [grupos, setGrupos] = useState<GrupoItem[]>([]);
   const [periodos, setPeriodos] = useState<PeriodoItem[]>([]);
-
+  
   const [selectedGrado, setSelectedGrado] = useState<number | null>(null);
   const [selectedJornada, setSelectedJornada] = useState<number | null>(null);
   const [selectedAnioLectivo, setSelectedAnioLectivo] = useState<number | null>(null);
   const [selectedGrupo, setSelectedGrupo] = useState<number | null>(null);
   const [selectedPeriodo, setSelectedPeriodo] = useState<number | null>(null);
-
+  
   const [loadingFiltros, setLoadingFiltros] = useState<boolean>(false);
   const [descargando, setDescargando] = useState<boolean>(false);
   const [previsualizando, setPrevisualizando] = useState<boolean>(false);
   const [mensaje, setMensaje] = useState<MensajeEstado | null>(null);
   const [busquedaEstudiante, setBusquedaEstudiante] = useState<string>('');
   const [estudiantesPrevia, setEstudiantesPrevia] = useState<string[]>([]);
-  const [busquedaEstudiante, setBusquedaEstudiante] = useState<string>('');
-  const [estudiantesPrevia, setEstudiantesPrevia] = useState<string[]>([]);
+  const [boletinContexto, setBoletinContexto] = useState<BoletinContext | null>(null);
+  const [mostrarPrevia, setMostrarPrevia] = useState<boolean>(false);
+  const [pendienteDescarga, setPendienteDescarga] = useState<boolean>(false);
 
   const prefillAppliedRef = useRef({
     anio: false,
@@ -90,6 +85,9 @@ const GenerarBoletines: React.FC = () => {
     grupo: false,
     periodo: false,
   });
+
+  const hiddenBoletinRef = useRef<HTMLDivElement | null>(null);
+  const previewBoletinRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const cargarDatosIniciales = async () => {
@@ -174,7 +172,7 @@ const GenerarBoletines: React.FC = () => {
     }
 
     const loadPeriodos = async () => {
-      try {
+    try {
         const data = await get('/periodos');
         const filtrados = (data || []).filter(
           (p: any) => p.id_anio_lectivo === selectedAnioLectivo && !p.fecha_eliminacion
@@ -193,7 +191,7 @@ const GenerarBoletines: React.FC = () => {
             );
             if (canOverridePeriodo || estadoPrevio === 'activo') {
               return prev;
-            }
+    }
           }
 
           if (!prefillAppliedRef.current.periodo && urlPeriodoId) {
@@ -214,12 +212,12 @@ const GenerarBoletines: React.FC = () => {
 
           return canOverridePeriodo ? filtrados[0].id_periodo : null;
         });
-      } catch (error) {
+    } catch (error) {
         console.error('Error cargando períodos', error);
         setPeriodos([]);
         setSelectedPeriodo(null);
-      }
-    };
+    }
+  };
 
     loadPeriodos();
   }, [canOverridePeriodo, get, selectedAnioLectivo, urlPeriodoId]);
@@ -231,13 +229,13 @@ const GenerarBoletines: React.FC = () => {
       return;
     }
 
-    const loadGrupos = async () => {
-      try {
-        const data = await get(
-          `/grupos?grado_id=${selectedGrado}&jornada_id=${selectedJornada}&anio_lectivo_id=${selectedAnioLectivo}`
-        );
-        setGrupos(data || []);
-
+  const loadGrupos = async () => {
+    try {
+      const data = await get(
+        `/grupos?grado_id=${selectedGrado}&jornada_id=${selectedJornada}&anio_lectivo_id=${selectedAnioLectivo}`
+      );
+      setGrupos(data || []);
+      
         if (data && data.length) {
           setSelectedGrupo((prev) => {
             if (prev && data.some((g: any) => g.id_grupo === prev)) {
@@ -264,21 +262,21 @@ const GenerarBoletines: React.FC = () => {
         setEstudiantesPrevia([]);
         return;
       }
-
-      try {
+    
+    try {
         const resultados = await Promise.all(
           grupos.map(async (grupo) => {
             const data = await get(`/matriculas?grupo_id=${grupo.id_grupo}&anio_lectivo_id=${selectedAnioLectivo}&activo=true`);
             const registros = Array.isArray(data) ? data : [];
             return registros.map((entrada: any) => `${grupo.codigo_grupo}::${(entrada.estudiante_nombre || '').trim()}`);
           })
-        );
+      );
         setEstudiantesPrevia(resultados.flat());
-      } catch (error) {
+    } catch (error) {
         console.error('Error cargando estudiantes para búsqueda', error);
         setEstudiantesPrevia([]);
-      }
-    };
+    }
+  };
 
     setBusquedaEstudiante('');
     cargarEstudiantesBusqueda();
@@ -311,6 +309,79 @@ const GenerarBoletines: React.FC = () => {
       });
     });
   }, [grupos, estudiantesPrevia, busquedaEstudiante]);
+
+  const obtenerNombreArchivo = useCallback(
+    (contexto?: BoletinContext | null) => {
+      const periodoNombre = (contexto?.periodo?.nombre || periodoSeleccionado?.nombre_periodo || 'Periodo')
+        ?.toString()
+        .trim() || 'Periodo';
+      const grupoCodigo = (contexto?.grupo?.codigo || grupoSeleccionado?.codigo_grupo || `Grupo-${selectedGrupo || ''}`)
+        ?.toString()
+        .trim() || 'Grupo';
+
+      return `Boletines_${grupoCodigo.replace(/\s+/g, '_')}_${periodoNombre.replace(/\s+/g, '_')}`;
+    },
+    [grupoSeleccionado, periodoSeleccionado, selectedGrupo]
+  );
+
+  const generarPdfDesdeElemento = useCallback(async (elemento: HTMLElement, nombreBase: string) => {
+    const modulo = await import('html2pdf.js');
+    const html2pdfFactory = (modulo as any).default || (modulo as any);
+    await html2pdfFactory()
+      .set({
+        margin: 5,
+        filename: `${nombreBase}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'letter', orientation: 'portrait' },
+      })
+      .from(elemento)
+      .save();
+  }, []);
+
+  const cargarContextoBoletin = useCallback(async () => {
+    if (!selectedGrupo || !selectedPeriodo) {
+      throw new Error('Selecciona grupo y periodo antes de generar el boletín.');
+    }
+
+    const data = await get<BoletinContext>(`/boletines/grupos/${selectedGrupo}/periodo/${selectedPeriodo}/context`);
+    if (!data) {
+      throw new Error('La respuesta del boletín llegó vacía.');
+    }
+    return data;
+  }, [get, selectedGrupo, selectedPeriodo]);
+
+  useEffect(() => {
+    if (!pendienteDescarga || !boletinContexto || !hiddenBoletinRef.current) {
+      return;
+    }
+
+    let cancelado = false;
+    const ejecutar = async () => {
+      try {
+        await generarPdfDesdeElemento(hiddenBoletinRef.current as HTMLElement, obtenerNombreArchivo(boletinContexto));
+        if (!cancelado) {
+          setMensaje({ tipo: 'success', texto: 'Boletines descargados exitosamente.' });
+        }
+      } catch (error: any) {
+        console.error('Error generando PDF local', error);
+        if (!cancelado) {
+          setMensaje({ tipo: 'error', texto: error?.message || 'Error generando el PDF.' });
+        }
+      } finally {
+        if (!cancelado) {
+          setPendienteDescarga(false);
+          setDescargando(false);
+        }
+      }
+    };
+
+    const timeoutId = window.setTimeout(ejecutar, 120);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [pendienteDescarga, boletinContexto, generarPdfDesdeElemento, obtenerNombreArchivo]);
 
   const puedeGenerar = useMemo(() => {
     if (!selectedGrado || !selectedJornada || !selectedAnioLectivo || !selectedGrupo || !selectedPeriodo) {
@@ -368,7 +439,7 @@ const GenerarBoletines: React.FC = () => {
     setSelectedPeriodo(parsed);
   };
 
-  const ejecutarGeneracionDocx = async (modo: 'descarga' | 'vista-previa') => {
+  const ejecutarGeneracionPDF = async (modo: 'descarga' | 'vista-previa') => {
     if (!puedeGenerar || !selectedGrupo || !selectedPeriodo) {
       setMensaje({ tipo: 'error', texto: 'Selecciona todos los filtros requeridos.' });
       return;
@@ -380,87 +451,81 @@ const GenerarBoletines: React.FC = () => {
     } else {
       setPrevisualizando(true);
     }
-
-    const token = localStorage.getItem('access_token');
-    const periodoNombre = periodoSeleccionado?.nombre_periodo || 'Periodo';
-    const grupoCodigo = grupoSeleccionado?.codigo_grupo || `Grupo-${selectedGrupo}`;
-    const filename = `Boletines_${grupoCodigo}_${periodoNombre}.docx`;
-
     try {
-      const response = await fetch(
-        `${apiBaseUrl}/boletines/grupos/${selectedGrupo}/periodo/${selectedPeriodo}/docx`,
-        {
-          method: 'GET',
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            Accept: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          },
-        }
-      );
+      const contexto = await cargarContextoBoletin();
+      setBoletinContexto(contexto);
 
-      if (!response.ok) {
-        let errorMessage = 'No fue posible generar el boletín.';
-        try {
-          const payload = await response.json();
-          errorMessage = payload?.detail || payload?.message || errorMessage;
-        } catch {
-          const text = await response.text();
-          if (text) {
-            errorMessage = text;
-          }
+      if (!contexto.estudiantes || contexto.estudiantes.length === 0) {
+        setMensaje({ tipo: 'warning', texto: 'No hay estudiantes registrados en este grupo para el período seleccionado.' });
+        if (modo === 'descarga') {
+          setDescargando(false);
         }
-        throw new Error(errorMessage);
+        return;
       }
 
-      const blob = await response.blob();
-      const objectUrl = window.URL.createObjectURL(blob);
-
       if (modo === 'descarga') {
-        const link = document.createElement('a');
-        link.href = objectUrl;
-        link.download = filename.replace(/\s+/g, '_');
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        window.URL.revokeObjectURL(objectUrl);
-        setMensaje({ tipo: 'success', texto: 'Boletines descargados exitosamente.' });
+        setPendienteDescarga(true);
       } else {
-        const nuevaVentana = window.open(objectUrl, '_blank');
-        if (!nuevaVentana) {
-          setMensaje({
-            tipo: 'warning',
-            texto: 'No se pudo abrir la vista previa. Verifica que el navegador permita ventanas emergentes. El archivo se descargará automáticamente.',
-          });
-          window.URL.revokeObjectURL(objectUrl);
-          const link = document.createElement('a');
-          link.href = objectUrl;
-          link.download = filename.replace(/\s+/g, '_');
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        } else {
-          // Revocar el objeto después de un tiempo prudente para no interrumpir la carga.
-          setTimeout(() => {
-            window.URL.revokeObjectURL(objectUrl);
-          }, 60_000);
-          setMensaje({ tipo: 'info', texto: 'La plantilla se abrió en una nueva pestaña (se descargará automáticamente si el navegador no la puede mostrar).' });
-        }
+        setMostrarPrevia(true);
       }
     } catch (error: any) {
-      console.error('Error descargando boletines', error);
+      console.error('Error preparando boletines', error);
       setMensaje({ tipo: 'error', texto: error?.message || 'Error generando el boletín.' });
-    } finally {
       if (modo === 'descarga') {
         setDescargando(false);
-      } else {
-        setPrevisualizando(false);
       }
+    } finally {
+      if (modo === 'vista-previa') {
+        setPrevisualizando(false);
+                }
+              }
+  };
+
+  const descargarBoletines = async () => ejecutarGeneracionPDF('descarga');
+
+  const vistaPreviaBoletines = async () => ejecutarGeneracionPDF('vista-previa');
+
+  const cerrarPrevisualizacion = () => setMostrarPrevia(false);
+
+  const descargarDesdePrevia = async () => {
+    if (!boletinContexto || !previewBoletinRef.current) {
+      return;
+    }
+
+    setDescargando(true);
+    try {
+      await generarPdfDesdeElemento(previewBoletinRef.current, obtenerNombreArchivo(boletinContexto));
+      setMensaje({ tipo: 'success', texto: 'Boletines descargados exitosamente.' });
+    } catch (error: any) {
+      console.error('Error descargando desde la vista previa', error);
+      setMensaje({ tipo: 'error', texto: error?.message || 'Error generando el PDF.' });
+    } finally {
+      setDescargando(false);
     }
   };
 
-  const descargarBoletines = async () => ejecutarGeneracionDocx('descarga');
+  const imprimirDesdePrevia = () => {
+    if (!boletinContexto || !previewBoletinRef.current) {
+      return;
+    }
 
-  const vistaPreviaBoletines = async () => ejecutarGeneracionDocx('vista-previa');
+    const ventana = window.open('', '_blank', 'width=950,height=1200');
+    if (!ventana) {
+      setMensaje({
+        tipo: 'warning',
+        texto: 'No se pudo abrir la ventana de impresión. Verifica los permisos de ventanas emergentes.',
+      });
+      return;
+    }
+
+    ventana.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8" /><title>${obtenerNombreArchivo(boletinContexto)}</title><style>${boletinHtmlStyles}</style></head><body>${previewBoletinRef.current.innerHTML}</body></html>`);
+    ventana.document.close();
+    ventana.focus();
+    setTimeout(() => {
+      ventana.print();
+      ventana.close();
+    }, 400);
+  };
 
   const renderSelect = (
     label: string,
@@ -474,18 +539,18 @@ const GenerarBoletines: React.FC = () => {
   ) => (
     <label className="boletin-field">
       <span>{label}</span>
-      <select
+            <select
         value={value ?? ''}
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled || opciones.length === 0}
-      >
+            >
         <option value="">{placeholder}</option>
         {opciones.map((item) => (
           <option key={getOptionValue(item)} value={getOptionValue(item)}>
             {getOptionLabel(item)}
-          </option>
-        ))}
-      </select>
+                </option>
+              ))}
+            </select>
     </label>
   );
 
@@ -497,15 +562,24 @@ const GenerarBoletines: React.FC = () => {
       <div className="boletin-header">
         <div>
           <h2>Generar Boletines</h2>
-          <p>Descarga la versión oficial en Word basada en la plantilla corporativa.</p>
-        </div>
+          <p>Descarga o visualiza la versión oficial en PDF basada en la plantilla corporativa.</p>
+          </div>
         {periodoActivo && (
           <div className="boletin-periodo-activo">
             <span>Período activo:</span>
             <strong>{periodoActivo.nombre_periodo}</strong>
           </div>
         )}
-      </div>
+          </div>
+      <div className="boletin-header-nav">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => navigate(-1)}
+        >
+          ⬅ Volver
+        </button>
+          </div>
 
       {mensaje && (
         <div className={`boletin-alert boletin-alert--${mensaje.tipo}`}>
@@ -558,12 +632,12 @@ const GenerarBoletines: React.FC = () => {
           )}
           {selectedGrado && selectedJornada && selectedAnioLectivo && grupos.length > 0 && (
             <label className="boletin-buscador">
-              <span>Buscar grupo</span>
+              <span>Buscar estudiante</span>
               <input
                 type="search"
-                placeholder="Filtrar por código de grupo"
-                value={busquedaGrupo}
-                onChange={(event) => setBusquedaGrupo(event.target.value)}
+                placeholder="Nombre o apellido"
+                value={busquedaEstudiante}
+                onChange={(event) => setBusquedaEstudiante(event.target.value)}
               />
             </label>
           )}
@@ -579,26 +653,26 @@ const GenerarBoletines: React.FC = () => {
           )}
         </div>
 
-        {busquedaGrupo.trim() && gruposFiltrados.length === 0 && (
+        {busquedaEstudiante.trim() && gruposFiltrados.length === 0 && (
           <div className="boletin-alert boletin-alert--info">
-            No se encontraron grupos que coincidan con "{busquedaGrupo}".
-          </div>
+            No se encontraron estudiantes que coincidan con "{busquedaEstudiante}".
+      </div>
         )}
 
         {periodoBloqueado && (
           <div className="boletin-alert boletin-alert--warning">
             El período seleccionado no está activo. Solo los usuarios con permiso especial pueden generar
             boletines fuera del período activo.
-          </div>
-        )}
+        </div>
+      )}
 
         {periodoSeleccionado && periodoRangoTexto && (
           <div className="boletin-periodo-rango">
             <span>Rango del período:</span>
             <strong>{periodoRangoTexto}</strong>
-          </div>
+                </div>
         )}
-      </div>
+                </div>
 
       <div className="boletin-acciones">
         <button
@@ -608,18 +682,55 @@ const GenerarBoletines: React.FC = () => {
         >
           {previsualizando ? 'Generando vista previa…' : 'Vista previa'}
         </button>
-        <button
-          className="btn btn-primary"
+                  <button 
+                    className="btn btn-primary"
           onClick={descargarBoletines}
           disabled={!puedeGenerar || descargando}
         >
-          {descargando ? 'Generando archivo…' : 'Descargar Boletines'}
-        </button>
+          {descargando ? 'Generando PDF…' : 'Descargar Boletines en PDF'}
+                  </button>
         <div className="boletin-nota">
-          <strong>Nota:</strong> Se descargará la plantilla Word oficial. Asegúrate de que las notas y fallas estén
-          registradas antes de descargar.
+          <strong>Nota:</strong> Se genera un PDF con todos los boletines del grupo para el período seleccionado. Asegúrate de que las notas y fallas estén registradas antes de descargar.
         </div>
       </div>
+
+      {boletinContexto && (
+        <div className="boletin-hidden-container">
+          <BoletinHtmlTemplate ref={hiddenBoletinRef} context={boletinContexto} />
+        </div>
+      )}
+
+      {mostrarPrevia && boletinContexto && (
+        <div className="boletin-preview-overlay">
+          <div className="boletin-preview-modal">
+            <div className="boletin-preview-toolbar">
+              <button type="button" className="btn btn-secondary" onClick={cerrarPrevisualizacion}>
+                ✕ Cerrar
+              </button>
+              <div className="boletin-preview-actions">
+                <button type="button" className="btn btn-secondary" onClick={imprimirDesdePrevia}>
+                  🖨️ Imprimir
+              </button>
+              <button 
+                  type="button"
+                className="btn btn-primary" 
+                  onClick={descargarDesdePrevia}
+                  disabled={descargando}
+                >
+                  {descargando ? 'Generando PDF…' : '📥 Descargar PDF'}
+              </button>
+              </div>
+            </div>
+            <div className="boletin-preview-content">
+              <BoletinHtmlTemplate
+                ref={previewBoletinRef}
+                context={boletinContexto}
+                className="boletin-preview-document"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

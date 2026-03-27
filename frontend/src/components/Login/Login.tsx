@@ -142,7 +142,14 @@ const Login: React.FC<LoginProps> = ({
 
       // Validaciones según el tipo de login
       if (roleType === 'docente' && !esDocenteFlag) {
-        setLoginError('Acceso denegado: esta sección es exclusiva para docentes');
+        setLoginError('Acceso denegado: esta sección es exclusiva para docentes. Por favor inicia sesión desde el panel de administrador.');
+        localStorage.removeItem('access_token');
+        localStorage.removeItem('token_type');
+        return;
+      }
+
+      if (roleType === 'admin' && esDocenteFlag) {
+        setLoginError('Acceso denegado: este panel es exclusivo para administradores. Por favor inicia sesión desde el panel de docente.');
         localStorage.removeItem('access_token');
         localStorage.removeItem('token_type');
         return;

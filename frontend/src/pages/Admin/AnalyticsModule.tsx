@@ -62,12 +62,7 @@ const AnalyticsModule: React.FC = () => {
       setNotasData(data || []);
     } catch (error) {
       console.error('Error cargando estadísticas de notas:', error);
-      // Datos de ejemplo para desarrollo
-      setNotasData([
-        { periodo: 'Primer Período', total_notas: 450, promedio_general: 3.8, aprobados: 380, reprobados: 70, nota_minima: 1.0, nota_maxima: 5.0 },
-        { periodo: 'Segundo Período', total_notas: 420, promedio_general: 4.1, aprobados: 360, reprobados: 60, nota_minima: 1.2, nota_maxima: 5.0 },
-        { periodo: 'Tercer Período', total_notas: 390, promedio_general: 4.0, aprobados: 340, reprobados: 50, nota_minima: 1.5, nota_maxima: 5.0 }
-      ]);
+      setNotasData([]);
     } finally {
       setIsLoadingNotas(false);
     }
@@ -80,15 +75,7 @@ const AnalyticsModule: React.FC = () => {
       setEstudiantesData(data || []);
     } catch (error) {
       console.error('Error cargando estadísticas de estudiantes:', error);
-      // Datos de ejemplo para desarrollo
-      setEstudiantesData([
-        { grado: 'Sexto', total_estudiantes: 85, estudiantes_activos: 82, estudiantes_inactivos: 3 },
-        { grado: 'Séptimo', total_estudiantes: 78, estudiantes_activos: 75, estudiantes_inactivos: 3 },
-        { grado: 'Octavo', total_estudiantes: 92, estudiantes_activos: 88, estudiantes_inactivos: 4 },
-        { grado: 'Noveno', total_estudiantes: 87, estudiantes_activos: 84, estudiantes_inactivos: 3 },
-        { grado: 'Décimo', total_estudiantes: 79, estudiantes_activos: 76, estudiantes_inactivos: 3 },
-        { grado: 'Once', total_estudiantes: 73, estudiantes_activos: 71, estudiantes_inactivos: 2 }
-      ]);
+      setEstudiantesData([]);
     } finally {
       setIsLoadingEstudiantes(false);
     }
@@ -101,14 +88,7 @@ const AnalyticsModule: React.FC = () => {
       setAsignaturasData(data || []);
     } catch (error) {
       console.error('Error cargando estadísticas de asignaturas:', error);
-      // Datos de ejemplo para desarrollo
-      setAsignaturasData([
-        { asignatura: 'Matemáticas', total_notas: 120, promedio: 4.2, excelente: 35, bueno: 45, aceptable: 25, deficiente: 15 },
-        { asignatura: 'Español', total_notas: 118, promedio: 4.0, excelente: 28, bueno: 50, aceptable: 30, deficiente: 10 },
-        { asignatura: 'Ciencias', total_notas: 115, promedio: 3.8, excelente: 22, bueno: 48, aceptable: 32, deficiente: 13 },
-        { asignatura: 'Sociales', total_notas: 112, promedio: 3.9, excelente: 25, bueno: 47, aceptable: 28, deficiente: 12 },
-        { asignatura: 'Inglés', total_notas: 110, promedio: 3.7, excelente: 20, bueno: 45, aceptable: 30, deficiente: 15 }
-      ]);
+      setAsignaturasData([]);
     } finally {
       setIsLoadingAsignaturas(false);
     }
@@ -121,14 +101,7 @@ const AnalyticsModule: React.FC = () => {
       setResumenData(data);
     } catch (error) {
       console.error('Error cargando resumen general:', error);
-      // Datos de ejemplo para desarrollo
-      setResumenData({
-        total_estudiantes: 494,
-        total_notas: 1260,
-        promedio_general: 3.9,
-        tasa_aprobacion: 87.5,
-        anio_lectivo_actual: '2024'
-      });
+      setResumenData(null);
     } finally {
       setIsLoadingResumen(false);
     }

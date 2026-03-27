@@ -16,7 +16,7 @@
    └─> ✅ PRESELECCIONADO: El año activo actual
 
 2️⃣ Grado: [Décimo (10°) ▼]
-   └─> ⚠️ NO preseleccionado, usuario DEBE elegir
+   └─> ⚠️ NO preseleccionado, usuario DEBE elegir entonces aqui esta mal 
    └─> Muestra lista de grados disponibles
 
 3️⃣ Jornada: [Mañana ▼]

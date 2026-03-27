@@ -401,6 +401,12 @@ def listar_asignaciones(
             .outerjoin(Grupo, DocenteAsignatura.id_grupo == Grupo.id_grupo)
             .outerjoin(AnioLectivo, DocenteAsignatura.id_anio_lectivo == AnioLectivo.id_anio_lectivo)
             .filter(DocenteAsignatura.fecha_eliminacion.is_(None))
+            .filter(
+                or_(
+                    PersonaDocente.id_persona.is_(None),
+                    PersonaDocente.fecha_eliminacion.is_(None)
+                )
+            )
         )
 
         if docente_id:

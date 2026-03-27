@@ -30,11 +30,15 @@ class CalificacionCreate(BaseModel):
     id_anio_lectivo: int
     id_usuario: int
     calificacion_numerica: float
+    disciplina: Optional[float] = None  # TODO: Agregar campo a BD cuando esté disponible
+    conducta: Optional[float] = None    # TODO: Agregar campo a BD cuando esté disponible
 
 
 class CalificacionUpdate(BaseModel):
     calificacion_numerica: Optional[float] = None
     id_usuario: Optional[int] = None
+    disciplina: Optional[float] = None  # TODO: Agregar campo a BD cuando esté disponible
+    conducta: Optional[float] = None    # TODO: Agregar campo a BD cuando esté disponible
 
 
 class Calificacion(CalificacionBase):

@@ -10,6 +10,18 @@ interface Permiso {
   puede_crear: boolean;
   puede_editar: boolean;
   puede_eliminar: boolean;
+  rol?: {
+    id_rol: number;
+    nombre_rol: string;
+    descripcion?: string;
+  };
+  pagina?: {
+    id_pagina: number;
+    nombre: string;
+    ruta?: string;
+    descripcion?: string;
+  };
+  // Mantener compatibilidad con nombres antiguos
   rol_obj?: {
     id_rol: number;
     nombre_rol: string;
@@ -41,7 +53,7 @@ interface Pagina {
 }
 
 const PermisosPanel: React.FC = () => {
-  const { get, post, delete: del } = useApi();
+  const { get, post, put, delete: del } = useApi();
   const [items, setItems] = useState<Permiso[]>([]);
   const [filteredItems, setFilteredItems] = useState<Permiso[]>([]);
   const [loading, setLoading] = useState(false);
@@ -57,6 +69,8 @@ const PermisosPanel: React.FC = () => {
   const [selectedPaginas, setSelectedPaginas] = useState<number[]>([]);
   const [permisosPorPagina, setPermisosPorPagina] = useState<{[key: number]: {puede_ver: boolean, puede_crear: boolean, puede_editar: boolean, puede_eliminar: boolean}}>({});
   const [currentPage, setCurrentPage] = useState(1);
+  const [itemToEdit, setItemToEdit] = useState<Permiso | null>(null);
+  const [isEditMode, setIsEditMode] = useState(false);
   const itemsPerPage = 10;
 
   useEffect(() => {
@@ -69,9 +83,9 @@ const PermisosPanel: React.FC = () => {
 
     if (searchTerm) {
       filtered = filtered.filter((item) => {
-        const rolNombre = item.rol_obj?.nombre_rol || '';
-        const paginaNombre = item.pagina_obj?.nombre || '';
-        const paginaRuta = item.pagina_obj?.ruta || '';
+        const rolNombre = item.rol?.nombre_rol || item.rol_obj?.nombre_rol || '';
+        const paginaNombre = item.pagina?.nombre || item.pagina_obj?.nombre || '';
+        const paginaRuta = item.pagina?.ruta || item.pagina_obj?.ruta || '';
         
         return rolNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
                paginaNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -127,6 +141,26 @@ const PermisosPanel: React.FC = () => {
     setFormData({});
     setSelectedPaginas([]);
     setPermisosPorPagina({});
+    setItemToEdit(null);
+    setIsEditMode(false);
+    setShowModal(true);
+  };
+
+  const handleEdit = (item: Permiso) => {
+    setItemToEdit(item);
+    setIsEditMode(true);
+    setFormData({
+      id_rol: item.id_rol
+    });
+    setSelectedPaginas([item.id_pagina]);
+    setPermisosPorPagina({
+      [item.id_pagina]: {
+        puede_ver: item.puede_ver,
+        puede_crear: item.puede_crear,
+        puede_editar: item.puede_editar,
+        puede_eliminar: item.puede_eliminar
+      }
+    });
     setShowModal(true);
   };
 
@@ -138,27 +172,42 @@ const PermisosPanel: React.FC = () => {
 
     setLoading(true);
     try {
-      // Crear permisos para cada página seleccionada con sus permisos específicos
-      const promises = selectedPaginas.map(id_pagina => {
-        const permisos = permisosPorPagina[id_pagina] || {
-          puede_ver: true,
-          puede_crear: false,
-          puede_editar: false,
-          puede_eliminar: false
+      if (isEditMode && itemToEdit) {
+        // Modo edición: actualizar el permiso existente
+        const permisos = permisosPorPagina[itemToEdit.id_pagina] || {
+          puede_ver: itemToEdit.puede_ver,
+          puede_crear: itemToEdit.puede_crear,
+          puede_editar: itemToEdit.puede_editar,
+          puede_eliminar: itemToEdit.puede_eliminar
         };
         
-        return post('/permisos', { 
-          id_rol: formData.id_rol, 
-          id_pagina,
-          ...permisos
+        await put(`/permisos/${itemToEdit.id_permiso}`, permisos);
+      } else {
+        // Modo creación: crear permisos para cada página seleccionada
+        const promises = selectedPaginas.map(id_pagina => {
+          const permisos = permisosPorPagina[id_pagina] || {
+            puede_ver: true,
+            puede_crear: false,
+            puede_editar: false,
+            puede_eliminar: false
+          };
+          
+          return post('/permisos', { 
+            id_rol: formData.id_rol, 
+            id_pagina,
+            ...permisos
+          });
         });
-      });
+        
+        await Promise.all(promises);
+      }
       
-      await Promise.all(promises);
       setShowModal(false);
       setFormData({});
       setSelectedPaginas([]);
       setPermisosPorPagina({});
+      setItemToEdit(null);
+      setIsEditMode(false);
       await loadData();
     } catch (error: any) {
       console.error('Error guardando:', error);
@@ -309,9 +358,9 @@ const PermisosPanel: React.FC = () => {
                         <div className="item-info">
                           <span className="material-icons">badge</span>
                           <div className="item-details">
-                            <strong>{item.rol_obj?.nombre_rol || `ID: ${item.id_rol}`}</strong>
-                            {item.rol_obj?.descripcion && (
-                              <small>{item.rol_obj.descripcion}</small>
+                            <strong>{(item.rol || item.rol_obj)?.nombre_rol || `ID: ${item.id_rol}`}</strong>
+                            {(item.rol || item.rol_obj)?.descripcion && (
+                              <small>{(item.rol || item.rol_obj)?.descripcion}</small>
                             )}
                           </div>
                         </div>
@@ -320,9 +369,9 @@ const PermisosPanel: React.FC = () => {
                         <div className="item-info">
                           <span className="material-icons">web</span>
                           <div className="item-details">
-                            <strong>{item.pagina_obj?.nombre || `ID: ${item.id_pagina}`}</strong>
-                            {item.pagina_obj?.descripcion && (
-                              <small>{item.pagina_obj.descripcion}</small>
+                            <strong>{(item.pagina || item.pagina_obj)?.nombre || `ID: ${item.id_pagina}`}</strong>
+                            {(item.pagina || item.pagina_obj)?.descripcion && (
+                              <small>{(item.pagina || item.pagina_obj)?.descripcion}</small>
                             )}
                           </div>
                         </div>
@@ -343,6 +392,13 @@ const PermisosPanel: React.FC = () => {
                       </td>
                       <td>
                         <div className="action-buttons">
+                          <button
+                            className="action-btn edit"
+                            onClick={() => handleEdit(item)}
+                            title="Editar permiso"
+                          >
+                            <span className="material-icons">edit</span>
+                          </button>
                           <button
                             className="action-btn delete"
                             onClick={() => openDeleteConfirm(item)}
@@ -401,7 +457,7 @@ const PermisosPanel: React.FC = () => {
         </>
       )}
 
-      {/* Modal de Asignar Permiso */}
+      {/* Modal de Asignar/Editar Permiso */}
       <Modal
         isOpen={showModal}
         onClose={() => {
@@ -409,8 +465,10 @@ const PermisosPanel: React.FC = () => {
           setSelectedPaginas([]);
           setFormData({});
           setPermisosPorPagina({});
+          setItemToEdit(null);
+          setIsEditMode(false);
         }}
-        title="Asignar Permisos"
+        title={isEditMode ? "Editar Permiso" : "Asignar Permisos"}
       >
         <div className="form">
           <div className="form-group">
@@ -419,6 +477,7 @@ const PermisosPanel: React.FC = () => {
               value={formData.id_rol || ''}
               onChange={(e) => setFormData({ ...formData, id_rol: parseInt(e.target.value) })}
               className="form-control"
+              disabled={isEditMode}
             >
               <option value="">Seleccione un rol...</option>
               {roles.map((rol) => (
@@ -431,7 +490,7 @@ const PermisosPanel: React.FC = () => {
           </div>
           
           <div className="form-group">
-            <label>Páginas * (Seleccione una o más)</label>
+            <label>Páginas * {isEditMode ? '(Edición de un permiso individual)' : '(Seleccione una o más)'}</label>
             <div className="paginas-selector">
               {paginas.map((pagina) => (
                 <div key={pagina.id_pagina} className="pagina-item">
@@ -441,6 +500,7 @@ const PermisosPanel: React.FC = () => {
                         type="checkbox"
                         checked={isPaginaSelected(pagina.id_pagina)}
                         onChange={() => handlePaginaToggle(pagina.id_pagina)}
+                        disabled={isEditMode}
                       />
                       <span className="checkmark"></span>
                       <div className="pagina-info">
@@ -522,7 +582,10 @@ const PermisosPanel: React.FC = () => {
               onClick={handleSave}
               disabled={loading}
             >
-              {loading ? 'Asignando...' : `Asignar ${selectedPaginas.length > 0 ? selectedPaginas.length : ''} Permiso${selectedPaginas.length !== 1 ? 's' : ''}`}
+              {loading 
+                ? (isEditMode ? 'Actualizando...' : 'Asignando...') 
+                : (isEditMode ? 'Actualizar Permiso' : `Asignar ${selectedPaginas.length > 0 ? selectedPaginas.length : ''} Permiso${selectedPaginas.length !== 1 ? 's' : ''}`)
+              }
             </button>
           </div>
         </div>
@@ -536,7 +599,7 @@ const PermisosPanel: React.FC = () => {
         title="Remover Permiso"
         message={
           itemToDelete
-            ? `¿Estás seguro de que deseas remover el permiso "${itemToDelete.pagina_obj?.nombre}" del rol "${itemToDelete.rol_obj?.nombre_rol}"?`
+            ? `¿Estás seguro de que deseas remover el permiso "${(itemToDelete.pagina || itemToDelete.pagina_obj)?.nombre}" del rol "${(itemToDelete.rol || itemToDelete.rol_obj)?.nombre_rol}"?`
             : ''
         }
         confirmText="Remover"

@@ -4,8 +4,12 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Dict, List, Tuple
+import base64
+import mimetypes
+import tempfile
 
 from docxtpl import DocxTemplate
+from docx2pdf import convert as docx2pdf_convert
 from fastapi import HTTPException, status
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
@@ -64,12 +68,50 @@ def _normalizar_estado(valor: str | None) -> str:
     return valor.lower()
 
 
+def _resolver_logo_source(valor: str | None) -> str | None:
+    if not valor:
+        return None
+
+    valor = valor.strip()
+    if not valor:
+        return None
+
+    if valor.startswith("data:"):
+        return valor
+
+    if valor.startswith("http://") or valor.startswith("https://"):
+        return valor
+
+    if valor.startswith("/"):
+        return valor
+
+    ruta = Path(valor)
+    if not ruta.is_absolute():
+        base_dir = Path(__file__).resolve().parent.parent.parent
+        ruta = base_dir / valor
+
+    if not ruta.exists() or not ruta.is_file():
+        return None
+
+    mime_type, _ = mimetypes.guess_type(ruta.name)
+    if not mime_type:
+        mime_type = "image/png"
+
+    try:
+        contenido = ruta.read_bytes()
+    except OSError:
+        return None
+
+    encoded = base64.b64encode(contenido).decode("ascii")
+    return f"data:{mime_type};base64,{encoded}"
+
 
 def obtener_contexto_boletin(
     db: Session,
     grupo_id: int,
     periodo_id: int,
 ) -> Dict:
+    settings = get_settings()
     grupo: Grupo | None = db.get(Grupo, grupo_id)
     if not grupo or grupo.fecha_eliminacion is not None:
         raise HTTPException(status_code=404, detail="Grupo no encontrado")
@@ -201,6 +243,7 @@ def obtener_contexto_boletin(
     }
 
     estudiantes_context: List[Dict] = []
+    total_intensidad = 0
     for persona, matricula in estudiantes_rows:
         asignaturas_estudiante: List[Dict] = []
         notas_acumuladas: List[float] = []
@@ -224,6 +267,11 @@ def obtener_contexto_boletin(
 
         promedio = sum(notas_acumuladas) / len(notas_acumuladas) if notas_acumuladas else 0
 
+        intensidad_total_estudiante = sum(
+            asignatura.get("intensidad_horaria", 0) or 0 for asignatura in asignaturas_estudiante
+        )
+        total_intensidad = max(total_intensidad, intensidad_total_estudiante)
+
         estudiantes_context.append({
             "nombre_completo": f"{persona.apellido} {persona.nombre}",
             "primer_nombre": persona.nombre.split()[0] if persona.nombre else persona.nombre,
@@ -233,13 +281,23 @@ def obtener_contexto_boletin(
             "codigo_matricula": getattr(matricula, "codigo_matricula", getattr(matricula, "id_matricula", "")),
             "asignaturas": asignaturas_estudiante,
             "promedio": f"{promedio:.1f}" if notas_acumuladas else "",
+            "recomendacion": "",
         })
 
     estudiantes_context.sort(key=lambda e: e["nombre_completo"])
 
     context = {
         "institucion": {
-            "nombre": "COLEGIO",  # Personalizar según corresponda
+            "nombre": settings.INSTITUCION_NOMBRE,
+            "subtitulo": settings.INSTITUCION_SUBTITULO,
+            "resolucion": settings.INSTITUCION_RESOLUCION,
+            "identificacion": settings.INSTITUCION_IDENTIFICACION,
+            "dane": settings.INSTITUCION_DANE,
+            "direccion": settings.INSTITUCION_DIRECCION,
+            "telefono": settings.INSTITUCION_TELEFONO,
+            "ciudad": settings.INSTITUCION_CIUDAD,
+            "logo_izquierdo": _resolver_logo_source(settings.INSTITUCION_LOGO_IZQUIERDO),
+            "logo_derecho": _resolver_logo_source(settings.INSTITUCION_LOGO_DERECHO),
         },
         "grupo": {
             "codigo": grupo.codigo_grupo,
@@ -255,25 +313,104 @@ def obtener_contexto_boletin(
             "fecha_fin": _formatear_fecha(periodo.fecha_fin),
         },
         "fecha_generacion": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        "firmas": {
+            "director": {
+                "nombre": settings.FIRMA_DIRECTOR_NOMBRE,
+                "cargo": settings.FIRMA_DIRECTOR_CARGO,
+            },
+            "rector": {
+                "nombre": settings.FIRMA_RECTOR_NOMBRE,
+                "cargo": settings.FIRMA_RECTOR_CARGO,
+            },
+        },
+        "equivalencias": [
+            {
+                "calificacion": "SUPERIOR",
+                "abreviatura": "SU",
+                "recomendacion": "",
+                "rango": "4.5 - 5.0 (90% a 100%)",
+            },
+            {
+                "calificacion": "ALTO",
+                "abreviatura": "AL",
+                "recomendacion": "",
+                "rango": "4.0 – 4.49 (80% a 89.9%)",
+            },
+            {
+                "calificacion": "BÁSICO",
+                "abreviatura": "BA",
+                "recomendacion": "",
+                "rango": "3.0 – 3.99 (60% a 79.9%)",
+            },
+            {
+                "calificacion": "BAJO",
+                "abreviatura": "BJ",
+                "recomendacion": "",
+                "rango": "0.0 – 2.99 (10% a 59.9%)",
+            },
+        ],
+        "total_intensidad": total_intensidad,
         "estudiantes": estudiantes_context,
     }
 
     return context
 
-def generar_boletin_docx(db: Session, grupo_id: int, periodo_id: int) -> Tuple[BytesIO, str]:
-    context = obtener_contexto_boletin(db, grupo_id, periodo_id)
+def _render_docx(context: Dict) -> BytesIO:
     template_path = _get_template_path()
-
     doc = DocxTemplate(str(template_path))
     doc.render(context)
-
     buffer = BytesIO()
     doc.save(buffer)
     buffer.seek(0)
+    return buffer
+
+
+def generar_boletin_docx(db: Session, grupo_id: int, periodo_id: int) -> Tuple[BytesIO, str]:
+    context = obtener_contexto_boletin(db, grupo_id, periodo_id)
+    buffer = _render_docx(context)
 
     periodo_nombre = context["periodo"]["nombre"]
     grupo_codigo = context["grupo"]["codigo"]
     filename = f"Boletines_{grupo_codigo}_{periodo_nombre}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.docx"
+
+    buffer.seek(0)
+    return buffer, filename
+
+
+def generar_boletin_pdf(db: Session, grupo_id: int, periodo_id: int) -> Tuple[BytesIO, str]:
+    context = obtener_contexto_boletin(db, grupo_id, periodo_id)
+    docx_buffer = _render_docx(context)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir_path = Path(tmpdir)
+        docx_path = tmpdir_path / "boletin.docx"
+        pdf_path = tmpdir_path / "boletin.pdf"
+
+        docx_path.write_bytes(docx_buffer.getvalue())
+
+        try:
+            docx2pdf_convert(str(docx_path), str(pdf_path))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=(
+                    "No se pudo convertir el boletín a PDF. "
+                    "Verifica que Microsoft Word o LibreOffice esté instalado en el servidor."
+                ),
+            ) from exc
+
+        if not pdf_path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="La generación del boletín no produjo un archivo PDF.",
+            )
+
+        buffer = BytesIO(pdf_path.read_bytes())
+        buffer.seek(0)
+
+    periodo_nombre = context["periodo"]["nombre"]
+    grupo_codigo = context["grupo"]["codigo"]
+    filename = f"Boletines_{grupo_codigo}_{periodo_nombre}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
 
     return buffer, filename
 

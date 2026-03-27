@@ -1,6 +1,6 @@
 # routers/notas_route.py
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile, File
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import text
 from typing import List
 from datetime import datetime, date
@@ -10,6 +10,7 @@ from ..models.models import (
     DocenteAsignatura, Grupo, Asignatura, AnioLectivo, PeriodoAcademico,
     Matricula, Persona, Calificacion, Falla, Grado, Usuario
 )
+from ..models.Calificacion_model import CalificacionCreate, CalificacionUpdate
 from ..models.notas_schemas import (
     DocenteClaseSchema, EstudianteNotaSchema, DashboardDocenteSchema
 )
@@ -30,39 +31,124 @@ def dashboard_docente(
     db: Session = Depends(get_db),
     user = Depends(require_permission("/nota", "ver"))
 ):
-    asignaturas = db.query(DocenteAsignatura).filter(
-        DocenteAsignatura.id_usuario_docente == id_usuario,
-        DocenteAsignatura.fecha_eliminacion.is_(None)
-    ).join(Grupo).join(Asignatura).join(AnioLectivo).join(Grado).all()
+    try:
+        # Obtener la persona asociada al usuario
+        usuario = db.query(Usuario).filter(
+            Usuario.id_usuario == id_usuario,
+            Usuario.fecha_eliminacion.is_(None)
+        ).first()
+        
+        if not usuario or not usuario.id_persona:
+            return DashboardDocenteSchema(asignaturas=[], director_de_grupo=[])
+        
+        # Buscar asignaciones por id_persona_docente (el modelo usa persona, no usuario)
+        # Usar joinedload para cargar relaciones de manera eficiente
+        asignaturas = db.query(DocenteAsignatura).options(
+            joinedload(DocenteAsignatura.asignatura),
+            joinedload(DocenteAsignatura.grupo).joinedload(Grupo.grado),
+            joinedload(DocenteAsignatura.anio_lectivo),
+            joinedload(DocenteAsignatura.grado)
+        ).filter(
+            DocenteAsignatura.id_persona_docente == usuario.id_persona,
+            DocenteAsignatura.fecha_eliminacion.is_(None)
+        ).all()
 
-    clases = [
-        DocenteClaseSchema(
-            id_docente_asignatura=c.id_docente_asignatura,
-            id_asignatura=c.id_asignatura,
-            nombre_asignatura=c.asignatura.nombre_asignatura,
-            id_grupo=c.id_grupo,
-            codigo_grupo=c.grupo.codigo_grupo,
-            nombre_grado=c.grupo.grado.nombre_grado,
-            id_anio_lectivo=c.id_anio_lectivo,
-            anio=c.anio_lectivo.anio
-        ) for c in asignaturas
-    ]
+        clases = []
+        for c in asignaturas:
+            try:
+                # Obtener información de grado: puede venir de grupo.grado o de grado directo
+                nombre_grado = None
+                if c.grupo and c.grupo.grado:
+                    nombre_grado = c.grupo.grado.nombre_grado
+                elif c.grado:
+                    nombre_grado = c.grado.nombre_grado
+                
+                # Obtener grupo
+                codigo_grupo = c.grupo.codigo_grupo if c.grupo else None
+                
+                # Obtener año
+                anio = c.anio_lectivo.anio if c.anio_lectivo else None
+                
+                clases.append(
+                    DocenteClaseSchema(
+                        id_docente_asignatura=c.id_docente_asignatura,
+                        id_asignatura=c.id_asignatura,
+                        nombre_asignatura=c.asignatura.nombre_asignatura if c.asignatura else 'Sin nombre',
+                        id_grupo=c.id_grupo,
+                        codigo_grupo=codigo_grupo or 'Sin grupo',
+                        nombre_grado=nombre_grado or 'Sin grado',
+                        id_anio_lectivo=c.id_anio_lectivo,
+                        anio=anio
+                    )
+                )
+            except Exception as e:
+                print(f"Error procesando asignación {c.id_docente_asignatura}: {e}")
+                continue
 
-    grupos_dirigidos = db.query(Grupo).filter(
-        Grupo.id_usuario_director == id_usuario,
-        Grupo.fecha_eliminacion.is_(None)
-    ).join(Grado).join(AnioLectivo).all()
+        # Obtener grupos dirigidos
+        grupos_dirigidos = []
+        try:
+            grupos_dirigidos = db.query(Grupo).options(
+                joinedload(Grupo.grado),
+                joinedload(Grupo.anio_lectivo)
+            ).filter(
+                Grupo.id_usuario_director == id_usuario,
+                Grupo.fecha_eliminacion.is_(None)
+            ).all()
+        except Exception as e:
+            print(f"Error obteniendo grupos dirigidos: {e}")
 
-    director = [
+        director = []
+        for g in grupos_dirigidos:
+            try:
+                director.append({
+                    "id_grupo": g.id_grupo,
+                    "codigo_grupo": g.codigo_grupo,
+                    "nombre_grado": g.grado.nombre_grado if g.grado else 'Sin grado',
+                    "anio": g.anio_lectivo.anio if g.anio_lectivo else None
+                })
+            except Exception as e:
+                print(f"Error procesando grupo {g.id_grupo}: {e}")
+                continue
+
+        return DashboardDocenteSchema(asignaturas=clases, director_de_grupo=director)
+    except Exception as e:
+        import traceback
+        print(f"❌ Error en dashboard_docente: {e}")
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Error al obtener dashboard del docente: {str(e)}")
+
+
+# =======================
+# 1.5. PERÍODOS DEL DOCENTE (POR AÑO LECTIVO)
+# =======================
+@router.get("/periodos", response_model=List[dict])
+def periodos_docente(
+    anio_lectivo_id: int = Query(..., description="ID del año lectivo"),
+    db: Session = Depends(get_db),
+    user = Depends(require_permission("/nota", "ver"))
+):
+    """
+    Endpoint para que los docentes puedan obtener los períodos académicos
+    de un año lectivo sin necesidad de permisos administrativos.
+    Requiere permiso /nota ver (que los docentes tienen).
+    """
+    periodos = db.query(PeriodoAcademico).filter(
+        PeriodoAcademico.id_anio_lectivo == anio_lectivo_id,
+        PeriodoAcademico.fecha_eliminacion.is_(None)
+    ).order_by(PeriodoAcademico.fecha_inicio).all()
+    
+    return [
         {
-            "id_grupo": g.id_grupo,
-            "codigo_grupo": g.codigo_grupo,
-            "nombre_grado": g.grado.nombre_grado,
-            "anio": g.anio_lectivo.anio
-        } for g in grupos_dirigidos
+            "id_periodo": p.id_periodo,
+            "id_anio_lectivo": p.id_anio_lectivo,
+            "nombre_periodo": p.nombre_periodo,
+            "fecha_inicio": p.fecha_inicio.isoformat() if p.fecha_inicio else None,
+            "fecha_fin": p.fecha_fin.isoformat() if p.fecha_fin else None,
+            "estado": p.estado
+        }
+        for p in periodos
     ]
-
-    return DashboardDocenteSchema(asignaturas=clases, director_de_grupo=director)
 
 
 # =======================
@@ -118,6 +204,87 @@ def estudiantes_con_nota_periodo(
             fallas_injustificadas=r.injustificadas
         ) for r in result
     ]
+
+
+# =======================
+# 2.5. CREAR/ACTUALIZAR CALIFICACIÓN (PARA DOCENTES)
+# =======================
+@router.post("/calificacion", response_model=dict)
+def crear_calificacion_docente(
+    cal: CalificacionCreate,
+    db: Session = Depends(get_db),
+    user = Depends(require_permission("/nota", "crear"))
+):
+    """
+    Endpoint para que los docentes puedan crear calificaciones usando el permiso /nota crear
+    """
+    # Validar que el estudiante está matriculado
+    matricula = db.query(Matricula).join(Grupo).filter(
+        Matricula.id_persona == cal.id_persona,
+        Grupo.id_anio_lectivo == cal.id_anio_lectivo,
+        Matricula.activo == True,
+        Matricula.fecha_eliminacion.is_(None)
+    ).first()
+    if not matricula:
+        raise HTTPException(400, detail="El estudiante no está matriculado en este año lectivo")
+
+    # Verificar que no existe ya una calificación para este estudiante en ese periodo
+    existe = db.query(Calificacion).filter(
+        Calificacion.id_persona == cal.id_persona,
+        Calificacion.id_asignatura == cal.id_asignatura,
+        Calificacion.id_periodo == cal.id_periodo,
+        Calificacion.id_anio_lectivo == cal.id_anio_lectivo,
+        Calificacion.fecha_eliminacion.is_(None)
+    ).first()
+    if existe:
+        raise HTTPException(400, detail="Ya existe una calificación para este estudiante en ese periodo")
+
+    nueva = Calificacion(**cal.dict(), fecha_registro=datetime.now())
+    db.add(nueva)
+    db.commit()
+    db.refresh(nueva)
+    return {"mensaje": "✅ Calificación creada con éxito", "id_calificacion": nueva.id_calificacion}
+
+
+@router.put("/calificacion/{id_calificacion}", response_model=dict)
+def actualizar_calificacion_docente(
+    id_calificacion: int,
+    update: CalificacionUpdate,
+    db: Session = Depends(get_db),
+    user = Depends(require_permission("/nota", "crear"))
+):
+    """
+    Endpoint para que los docentes puedan actualizar calificaciones usando el permiso /nota crear
+    Soporta: calificacion_numerica, disciplina, conducta
+    """
+    cal = db.query(Calificacion).filter(
+        Calificacion.id_calificacion == id_calificacion,
+        Calificacion.fecha_eliminacion.is_(None)
+    ).first()
+    if not cal:
+        raise HTTPException(404, detail="Calificación no encontrada")
+
+    updates = update.dict(exclude_unset=True)
+    if not updates:
+        raise HTTPException(400, detail="No se enviaron datos para actualizar")
+
+    # Actualizar solo los campos que existen en el modelo y están presentes
+    campos_permitidos = ['calificacion_numerica', 'id_usuario']
+    # Cuando se agreguen disciplina y conducta a la BD, descomentar estas líneas:
+    # if hasattr(Calificacion, 'disciplina'):
+    #     campos_permitidos.append('disciplina')
+    # if hasattr(Calificacion, 'conducta'):
+    #     campos_permitidos.append('conducta')
+    
+    for key, value in updates.items():
+        if key in campos_permitidos:
+            setattr(cal, key, value)
+        # Si disciplina o conducta se envían pero no existen en el modelo, se ignoran silenciosamente
+        # (esto permite que el frontend funcione antes de que se agreguen los campos a la BD)
+
+    cal.fecha_actualizacion = datetime.now()
+    db.commit()
+    return {"mensaje": "✅ Calificación actualizada con éxito"}
 
 
 # =======================

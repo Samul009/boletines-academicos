@@ -333,38 +333,34 @@ const ReporteNotasPanel: React.FC = () => {
     const termino = cedulaBusqueda.trim();
     if (!termino) {
       setErrorDocente('Ingrese un número de identificación válido.');
+      setMostrarSugerencias(false);
       return;
     }
 
     const anioActivo = anioLectivoActivo || (await loadAnioLectivoActivo());
     if (!anioActivo) {
       setErrorDocente('No se encontró un año lectivo activo.');
+      setMostrarSugerencias(false);
       return;
     }
 
     setMostrarSugerencias(false);
     setSugerenciasDocentes([]);
-
-    const sugerenciaExacta = sugerenciasDocentes.find((suger) =>
-      suger.docente_identificacion && suger.docente_identificacion.toString() === termino
-    );
-    if (sugerenciaExacta) {
-      await seleccionarDocente(sugerenciaExacta);
-      return;
-    }
-
     setErrorDocente('');
     setBuscandoDocente(true);
     resetAsignaciones();
 
     try {
+      // Primero buscar en las asignaciones del año lectivo actual
       const resultados = await apiGet<any[]>(
         `/docente-asignatura?anio_lectivo_id=${anioActivo.id_anio_lectivo}&buscar=${encodeURIComponent(termino)}`
       );
 
-      const agrupados = agruparAsignacionesPorDocente(resultados);
+      const agrupados = agruparAsignacionesPorDocente(resultados || []);
+      
+      // Buscar coincidencia exacta por identificación primero
       const coincidencia = agrupados.find((suger) =>
-        suger.docente_identificacion && suger.docente_identificacion.toString() === termino
+        suger.docente_identificacion && suger.docente_identificacion.toString().trim() === termino
       );
 
       if (coincidencia) {
@@ -372,33 +368,61 @@ const ReporteNotasPanel: React.FC = () => {
         return;
       }
 
+      // Si hay exactamente un resultado, seleccionarlo automáticamente
       if (agrupados.length === 1) {
         await seleccionarDocente(agrupados[0]);
         return;
       }
 
-      if (!agrupados.length) {
+      // Si hay múltiples coincidencias parciales, mostrar sugerencias para elección manual
+      if (agrupados.length > 1) {
+        setSugerenciasDocentes(agrupados);
+        setMostrarSugerencias(true);
+        setErrorDocente('Se encontraron múltiples coincidencias. Selecciona el docente correcto de la lista.');
         setDocente(null);
-        setErrorDocente('Docente no encontrado o sin asignaciones activas.');
+        resetAsignaciones();
         return;
       }
 
-      // Si hay múltiples coincidencias parciales, mostrar sugerencias para elección manual
-      setSugerenciasDocentes(agrupados);
-      setMostrarSugerencias(true);
-      setErrorDocente('Selecciona el docente correcto de la lista.');
-      setDocente(null);
-      resetAsignaciones();
-    } catch (error) {
+      // Si no hay resultados, verificar si el docente existe pero no tiene asignaciones
+      // Buscar la persona por número de identificación exacto
+      try {
+        const personas = await apiGet<any[]>(`/personas?buscar=${encodeURIComponent(termino)}`);
+        const personaEncontrada = (personas || []).find(
+          (p: any) => 
+            !p.fecha_eliminacion && 
+            p.numero_identificacion && 
+            p.numero_identificacion.toString().trim() === termino
+        );
+
+        if (personaEncontrada) {
+          // El docente existe pero no tiene asignaciones para este año lectivo
+          setDocente(null);
+          setErrorDocente(
+            `El docente ${personaEncontrada.nombre} ${personaEncontrada.apellido} existe en el sistema, pero no tiene asignaciones activas para el año lectivo ${anioActivo.anio}.`
+          );
+        } else {
+          // El docente no existe en el sistema
+          setDocente(null);
+          setErrorDocente('Docente no encontrado en el sistema. Verifica el número de identificación e intenta nuevamente.');
+        }
+      } catch (personaError) {
+        // Si falla la búsqueda de personas, mostrar el mensaje genérico
+        console.error('Error buscando persona:', personaError);
+        setDocente(null);
+        setErrorDocente('Docente no encontrado o sin asignaciones activas para el año lectivo actual.');
+      }
+    } catch (error: any) {
       console.error('Error al buscar docente', error);
-      setErrorDocente('Error al buscar docente. Intente nuevamente.');
+      setErrorDocente(error?.message || 'Error al buscar docente. Intente nuevamente.');
       setDocente(null);
       resetAsignaciones();
+      setMostrarSugerencias(false);
     } finally {
       setBuscandoDocente(false);
       setCargandoAsignaciones(false);
     }
-  }, [cedulaBusqueda, anioLectivoActivo, apiGet, loadAnioLectivoActivo, resetAsignaciones, sugerenciasDocentes, seleccionarDocente, agruparAsignacionesPorDocente]);
+  }, [cedulaBusqueda, anioLectivoActivo, apiGet, loadAnioLectivoActivo, resetAsignaciones, seleccionarDocente, agruparAsignacionesPorDocente]);
 
   useEffect(() => {
     if (buscandoDocente) {
@@ -434,8 +458,10 @@ const ReporteNotasPanel: React.FC = () => {
           return;
         }
 
-        setSugerenciasDocentes(agruparAsignacionesPorDocente(data));
-        setMostrarSugerencias(true);
+        const agrupados = agruparAsignacionesPorDocente(data || []);
+        setSugerenciasDocentes(agrupados);
+        // Solo mostrar sugerencias si hay resultados
+        setMostrarSugerencias(agrupados.length > 0);
       } catch (error) {
         if (!cancelado) {
           console.error('Error cargando sugerencias de docentes', error);
@@ -991,6 +1017,175 @@ const ReporteNotasPanel: React.FC = () => {
     }
   };
 
+  // Funciones para exportar e importar planillas
+  const exportarPlanillaCalificaciones = async () => {
+    if (!selectedAsignacionId || !selectedPeriodoId || !asignacionSeleccionada || !periodoSeleccionado) {
+      alert('Selecciona una asignación y período antes de exportar.');
+      return;
+    }
+
+    try {
+      const params = new URLSearchParams({
+        docente_asignatura_id: selectedAsignacionId.toString(),
+        periodo_id: selectedPeriodoId.toString(),
+        tipo: 'calificaciones'
+      });
+
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/reportes/exportar-planilla?${params}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Error al exportar planilla de calificaciones');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Planilla_Calificaciones_${asignacionSeleccionada.asignatura_nombre}_${periodoSeleccionado.nombre_periodo}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error) {
+      console.error('Error exportando planilla de calificaciones:', error);
+      alert('Error al exportar la planilla de calificaciones. Intenta nuevamente.');
+    }
+  };
+
+  const exportarPlanillaFallas = async () => {
+    if (!selectedAsignacionId || !selectedPeriodoId || !asignacionSeleccionada || !periodoSeleccionado) {
+      alert('Selecciona una asignación y período antes de exportar.');
+      return;
+    }
+
+    try {
+      const params = new URLSearchParams({
+        docente_asignatura_id: selectedAsignacionId.toString(),
+        periodo_id: selectedPeriodoId.toString(),
+        tipo: 'fallas'
+      });
+
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/reportes/exportar-planilla?${params}`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Error al exportar planilla de fallas');
+      }
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Planilla_Fallas_${asignacionSeleccionada.asignatura_nombre}_${periodoSeleccionado.nombre_periodo}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error) {
+      console.error('Error exportando planilla de fallas:', error);
+      alert('Error al exportar la planilla de fallas. Intenta nuevamente.');
+    }
+  };
+
+  const handleImportarCalificaciones = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!selectedAsignacionId || !selectedPeriodoId) {
+      alert('Selecciona una asignación y período antes de importar.');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('docente_asignatura_id', selectedAsignacionId.toString());
+    formData.append('periodo_id', selectedPeriodoId.toString());
+    formData.append('tipo', 'calificaciones');
+
+    try {
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/reportes/importar-planilla`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Error al importar planilla de calificaciones');
+      }
+
+      const result = await response.json();
+      alert(`Planilla importada exitosamente. ${result.procesados || 0} registros procesados.`);
+      
+      // Recargar estudiantes para mostrar los cambios
+      if (selectedAsignacionId && selectedPeriodoId) {
+        await loadEstudiantes(selectedAsignacionId, selectedPeriodoId);
+      }
+    } catch (error: any) {
+      console.error('Error importando planilla de calificaciones:', error);
+      alert(`Error al importar la planilla: ${error.message}`);
+    } finally {
+      // Limpiar el input file
+      event.target.value = '';
+    }
+  };
+
+  const handleImportarFallas = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!selectedAsignacionId || !selectedPeriodoId) {
+      alert('Selecciona una asignación y período antes de importar.');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('docente_asignatura_id', selectedAsignacionId.toString());
+    formData.append('periodo_id', selectedPeriodoId.toString());
+    formData.append('tipo', 'fallas');
+
+    try {
+      const response = await fetch(`${process.env.REACT_APP_API_URL || 'http://localhost:8000'}/reportes/importar-planilla`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+        },
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Error al importar planilla de fallas');
+      }
+
+      const result = await response.json();
+      alert(`Planilla importada exitosamente. ${result.procesados || 0} registros procesados.`);
+      
+      // Recargar estudiantes para mostrar los cambios
+      if (selectedAsignacionId && selectedPeriodoId) {
+        await loadEstudiantes(selectedAsignacionId, selectedPeriodoId);
+      }
+    } catch (error: any) {
+      console.error('Error importando planilla de fallas:', error);
+      alert(`Error al importar la planilla: ${error.message}`);
+    } finally {
+      // Limpiar el input file
+      event.target.value = '';
+    }
+  };
+
   return (
     <div className="reporte-notas-panel">
       <header className="panel-header">
@@ -1037,7 +1232,7 @@ const ReporteNotasPanel: React.FC = () => {
           <div className="docente-search-results">
             {cargandoSugerencias ? (
               <div className="docente-search-results__item">Buscando docentes…</div>
-            ) : sugerenciasDocentes.length ? (
+            ) : sugerenciasDocentes.length > 0 ? (
               sugerenciasDocentes.map((sugerencia) => (
                 <button
                   type="button"
@@ -1054,9 +1249,7 @@ const ReporteNotasPanel: React.FC = () => {
                   </div>
                 </button>
               ))
-            ) : (
-              <div className="docente-search-results__item docente-search-results__empty">Sin coincidencias</div>
-            )}
+            ) : null}
           </div>
         )}
 
@@ -1236,13 +1429,59 @@ const ReporteNotasPanel: React.FC = () => {
               </label>
             </div>
 
-            <button
-              className="btn btn-primary"
-              onClick={guardarNotasSeleccionadas}
-              disabled={!puedeEditarNotas || guardandoTodo}
-            >
-              {guardandoTodo ? 'Guardando…' : 'Guardar todo'}
-            </button>
+            <div className="gestion-toolbar__actions">
+              <button
+                className="btn btn-success"
+                onClick={exportarPlanillaCalificaciones}
+                disabled={!selectedAsignacionId || !selectedPeriodoId || estudiantes.length === 0}
+                title="Exportar planilla de calificaciones a Excel"
+              >
+                <span className="material-icons">download</span>
+                Exportar Notas
+              </button>
+              
+              <button
+                className="btn btn-success"
+                onClick={exportarPlanillaFallas}
+                disabled={!selectedAsignacionId || !selectedPeriodoId || estudiantes.length === 0}
+                title="Exportar planilla de fallas a Excel"
+              >
+                <span className="material-icons">download</span>
+                Exportar Fallas
+              </button>
+
+              <label className="btn btn-outline file-input-label">
+                <span className="material-icons">upload</span>
+                Importar Notas
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={handleImportarCalificaciones}
+                  style={{ display: 'none' }}
+                  disabled={!puedeEditarNotas || !selectedAsignacionId || !selectedPeriodoId}
+                />
+              </label>
+
+              <label className="btn btn-outline file-input-label">
+                <span className="material-icons">upload</span>
+                Importar Fallas
+                <input
+                  type="file"
+                  accept=".xlsx,.xls"
+                  onChange={handleImportarFallas}
+                  style={{ display: 'none' }}
+                  disabled={!puedeEditarNotas || !selectedAsignacionId || !selectedPeriodoId}
+                />
+              </label>
+
+              <button
+                className="btn btn-primary"
+                onClick={guardarNotasSeleccionadas}
+                disabled={!puedeEditarNotas || guardandoTodo}
+              >
+                {guardandoTodo ? 'Guardando…' : 'Guardar todo'}
+              </button>
+            </div>
           </div>
 
           {!!mensajeBloqueo && (

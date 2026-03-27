@@ -25,6 +25,13 @@
   color: #5f6368;
 }
 
+.boletin-header-nav {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: -8px;
+  margin-bottom: 12px;
+}
+
 .boletin-periodo-activo {
   background: #e8f5e9;
   color: #1b5e20;
@@ -228,6 +235,63 @@
 
 .boletin-nota strong {
   color: #1f2937;
+}
+
+.boletin-hidden-container {
+  position: absolute;
+  left: -10000px;
+  top: -10000px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.boletin-preview-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.75);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 48px 32px;
+  z-index: 1200;
+}
+
+.boletin-preview-modal {
+  background: #f5f5f5;
+  border-radius: 16px;
+  width: 100%;
+  max-width: 1080px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.35);
+}
+
+.boletin-preview-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  background: #ffffff;
+  border-bottom: 1px solid #e0e6ed;
+  gap: 16px;
+}
+
+.boletin-preview-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.boletin-preview-content {
+  padding: 24px;
+  overflow-y: auto;
+  max-height: calc(100vh - 200px);
+  background: #f5f5f5;
+}
+
+.boletin-preview-document .boletin-document {
+  margin: 0 auto;
 }
 
 @media (max-width: 768px) {

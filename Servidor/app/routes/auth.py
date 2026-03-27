@@ -280,3 +280,78 @@ def cambiar_contrasena(data: CambiarContrasena, user=Depends(get_current_user), 
     db.commit()
 
     return {"mensaje": "Contraseña actualizada con éxito."}
+
+# === 7. OBTENER PERFIL COMPLETO DEL USUARIO ===
+@router.get("/perfil-completo")
+def obtener_perfil_completo(user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Obtiene el perfil completo del usuario autenticado incluyendo información personal
+    """
+    try:
+        # Verificar si es director de grupo consultando la tabla grupo
+        es_director_grupo = db.query(db.query(
+            db.query(db.execute("SELECT COUNT(*) FROM grupo WHERE id_docente = :id_usuario", {"id_usuario": user.id_usuario}).scalar() > 0)
+        ).scalar())
+        
+        # Simplificado: consultar directamente
+        from sqlalchemy import text
+        es_director_grupo = db.execute(
+            text("SELECT COUNT(*) FROM grupo WHERE id_docente = :id_usuario"), 
+            {"id_usuario": user.id_usuario}
+        ).scalar() > 0
+
+        user_dict = {
+            "id_usuario": user.id_usuario,
+            "username": user.username,
+            "persona": {
+                "nombre": user.persona.primer_nombre + (" " + user.persona.segundo_nombre if user.persona.segundo_nombre else ""),
+                "apellido": user.persona.apellido,
+                "telefono": user.persona.telefono,
+                "direccion": user.persona.direccion,
+                "email": user.persona.email
+            },
+            "es_docente": user.es_docente,
+            "es_director_grupo": es_director_grupo
+        }
+
+        return user_dict
+
+    except Exception as e:
+        print(f"❌ Error obteniendo perfil completo: {e}")
+        raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+
+# === 8. ACTUALIZAR PERFIL DEL USUARIO ===
+class ActualizarPerfil(BaseModel):
+    nombre: str
+    apellido: str
+    telefono: str = None
+    direccion: str = None
+
+@router.put("/actualizar-perfil")
+def actualizar_perfil(data: ActualizarPerfil, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Actualiza la información personal del usuario autenticado
+    """
+    try:
+        # Separar nombre completo en primer_nombre y segundo_nombre si es necesario
+        nombres = data.nombre.strip().split()
+        primer_nombre = nombres[0] if nombres else ""
+        segundo_nombre = " ".join(nombres[1:]) if len(nombres) > 1 else None
+
+        # Actualizar información de la persona
+        persona = user.persona
+        persona.primer_nombre = primer_nombre
+        persona.segundo_nombre = segundo_nombre
+        persona.apellido = data.apellido.strip()
+        persona.telefono = data.telefono.strip() if data.telefono else None
+        persona.direccion = data.direccion.strip() if data.direccion else None
+
+        db.commit()
+
+        return {"mensaje": "Perfil actualizado correctamente"}
+
+    except Exception as e:
+        print(f"❌ Error actualizando perfil: {e}")
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Error al actualizar el perfil")

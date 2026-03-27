@@ -26,10 +26,8 @@ from app.routes import notificacion_route
 from app.routes import recuperacion_contrasena_route
 from app.routes import GradoAsignatura_route
 from app.routes import boletin_route
-try:
-    from app.routes import analytics_route
-except Exception:
-    analytics_route = None
+from app.routes import analytics_route
+from app.routes import reportes_route
 
 from app.routes import auth
 from app.core.database import Base, engine
@@ -109,8 +107,8 @@ app.include_router(notificacion_route.router)
 app.include_router(recuperacion_contrasena_route.router)
 app.include_router(GradoAsignatura_route.router)
 app.include_router(boletin_route.router)
-if analytics_route is not None:
-    app.include_router(analytics_route.router)
+app.include_router(analytics_route.router)
+app.include_router(reportes_route.router)
 
 
 

@@ -114,13 +114,20 @@ const GenericDashboard: React.FC<DashboardProps> = ({
       if (!state.user.isAuthenticated) {
         console.log('Usuario no autenticado, redirigiendo a login');
         navigate('/login');
+        return;
+      }
+      
+      // Si es docente intentando acceder al panel de admin, redirigir a su panel
+      if (state.user.es_docente) {
+        console.log('Usuario es docente, redirigiendo a /docente/dashboard');
+        navigate('/docente/dashboard');
       }
     };
 
     // Pequeño delay para permitir que AppProvider restaure el usuario
     const timer = setTimeout(checkAuth, 100);
     return () => clearTimeout(timer);
-  }, [state.user.isAuthenticated, navigate]);
+  }, [state.user.isAuthenticated, state.user.es_docente, navigate]);
 
   const handleLogout = () => {
     console.log('Cerrando sesión...');

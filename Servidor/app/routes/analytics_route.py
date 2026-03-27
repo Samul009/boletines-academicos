@@ -1,183 +1,192 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import text, func, extract
-from ..core.database import get_db
-from ..models.models import Nota, Estudiante, AnioLectivo, PeriodoAcademico
-from typing import List, Dict, Any
-import logging
+from sqlalchemy import func, case
+from typing import List, Dict
 
-router = APIRouter()
-logger = logging.getLogger(__name__)
+from app.core.database import get_db
+from app.models.models import (
+    Calificacion,
+    PeriodoAcademico,
+    Matricula,
+    Grupo,
+    Grado,
+    Asignatura,
+    AnioLectivo,
+    EstadoAnioLectivo,
+)
 
-@router.get("/analytics/notas-por-periodo")
-async def get_notas_por_periodo(db: Session = Depends(get_db)):
-    """
-    Obtiene estadísticas de notas agrupadas por período académico
-    """
+
+router = APIRouter(prefix="/analytics", tags=["Analytics"])
+
+
+def _decimal_to_float(value) -> float:
+    if value is None:
+        return 0.0
     try:
-        # Query para obtener estadísticas de notas por período
-        query = text("""
-            SELECT 
-                p.nombre as periodo,
-                COUNT(n.id_nota) as total_notas,
-                ROUND(AVG(n.nota), 2) as promedio_general,
-                COUNT(CASE WHEN n.nota >= 3.0 THEN 1 END) as aprobados,
-                COUNT(CASE WHEN n.nota < 3.0 THEN 1 END) as reprobados,
-                MIN(n.nota) as nota_minima,
-                MAX(n.nota) as nota_maxima
-            FROM nota n
-            INNER JOIN periodo p ON n.id_periodo = p.id_periodo
-            WHERE n.fecha_eliminacion IS NULL 
-            AND p.fecha_eliminacion IS NULL
-            GROUP BY p.id_periodo, p.nombre
-            ORDER BY p.nombre
-        """)
-        
-        result = db.execute(query)
-        data = []
-        
-        for row in result:
-            data.append({
-                "periodo": row.periodo,
-                "total_notas": row.total_notas,
-                "promedio_general": float(row.promedio_general) if row.promedio_general else 0.0,
-                "aprobados": row.aprobados,
-                "reprobados": row.reprobados,
-                "nota_minima": float(row.nota_minima) if row.nota_minima else 0.0,
-                "nota_maxima": float(row.nota_maxima) if row.nota_maxima else 0.0
-            })
-        
-        return data
-        
-    except Exception as e:
-        logger.error(f"Error obteniendo estadísticas de notas por período: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error interno del servidor: {str(e)}")
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
 
-@router.get("/analytics/estudiantes-por-grado")
-async def get_estudiantes_por_grado(db: Session = Depends(get_db)):
-    """
-    Obtiene estadísticas de estudiantes agrupadas por grado
-    """
-    try:
-        query = text("""
-            SELECT 
-                g.nombre as grado,
-                COUNT(e.id_estudiante) as total_estudiantes,
-                COUNT(CASE WHEN e.estado = 'activo' THEN 1 END) as estudiantes_activos,
-                COUNT(CASE WHEN e.estado = 'inactivo' THEN 1 END) as estudiantes_inactivos
-            FROM estudiante e
-            INNER JOIN grado g ON e.id_grado = g.id_grado
-            WHERE e.fecha_eliminacion IS NULL 
-            AND g.fecha_eliminacion IS NULL
-            GROUP BY g.id_grado, g.nombre
-            ORDER BY g.nombre
-        """)
-        
-        result = db.execute(query)
-        data = []
-        
-        for row in result:
-            data.append({
-                "grado": row.grado,
-                "total_estudiantes": row.total_estudiantes,
-                "estudiantes_activos": row.estudiantes_activos,
-                "estudiantes_inactivos": row.estudiantes_inactivos
-            })
-        
-        return data
-        
-    except Exception as e:
-        logger.error(f"Error obteniendo estadísticas de estudiantes por grado: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error interno del servidor: {str(e)}")
 
-@router.get("/analytics/rendimiento-asignaturas")
-async def get_rendimiento_asignaturas(db: Session = Depends(get_db)):
-    """
-    Obtiene el rendimiento académico por asignatura
-    """
+@router.get("/notas-por-periodo")
+def notas_por_periodo(db: Session = Depends(get_db)) -> List[Dict]:
     try:
-        query = text("""
-            SELECT 
-                a.nombre as asignatura,
-                COUNT(n.id_nota) as total_notas,
-                ROUND(AVG(n.nota), 2) as promedio,
-                COUNT(CASE WHEN n.nota >= 4.5 THEN 1 END) as excelente,
-                COUNT(CASE WHEN n.nota >= 3.5 AND n.nota < 4.5 THEN 1 END) as bueno,
-                COUNT(CASE WHEN n.nota >= 3.0 AND n.nota < 3.5 THEN 1 END) as aceptable,
-                COUNT(CASE WHEN n.nota < 3.0 THEN 1 END) as deficiente
-            FROM nota n
-            INNER JOIN asignatura a ON n.id_asignatura = a.id_asignatura
-            WHERE n.fecha_eliminacion IS NULL 
-            AND a.fecha_eliminacion IS NULL
-            GROUP BY a.id_asignatura, a.nombre
-            HAVING COUNT(n.id_nota) > 0
-            ORDER BY promedio DESC
-            LIMIT 10
-        """)
-        
-        result = db.execute(query)
-        data = []
-        
-        for row in result:
-            data.append({
-                "asignatura": row.asignatura,
-                "total_notas": row.total_notas,
-                "promedio": float(row.promedio) if row.promedio else 0.0,
-                "excelente": row.excelente,
-                "bueno": row.bueno,
-                "aceptable": row.aceptable,
-                "deficiente": row.deficiente
-            })
-        
-        return data
-        
-    except Exception as e:
-        logger.error(f"Error obteniendo rendimiento por asignaturas: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error interno del servidor: {str(e)}")
+        query = (
+            db.query(
+                PeriodoAcademico.nombre_periodo.label("periodo"),
+                func.count(Calificacion.id_calificacion).label("total_notas"),
+                func.avg(Calificacion.calificacion_numerica).label("promedio_general"),
+                func.sum(case((Calificacion.calificacion_numerica >= 3.0, 1), else_=0)).label("aprobados"),
+                func.sum(case((Calificacion.calificacion_numerica < 3.0, 1), else_=0)).label("reprobados"),
+                func.min(Calificacion.calificacion_numerica).label("nota_minima"),
+                func.max(Calificacion.calificacion_numerica).label("nota_maxima"),
+            )
+            .join(PeriodoAcademico, Calificacion.id_periodo == PeriodoAcademico.id_periodo)
+            .filter(Calificacion.fecha_eliminacion.is_(None))
+            .filter(PeriodoAcademico.fecha_eliminacion.is_(None))
+            .group_by(PeriodoAcademico.id_periodo, PeriodoAcademico.nombre_periodo)
+            .order_by(PeriodoAcademico.fecha_inicio)
+        )
 
-@router.get("/analytics/resumen-general")
-async def get_resumen_general(db: Session = Depends(get_db)):
-    """
-    Obtiene un resumen general del sistema
-    """
+        resultados = query.all()
+        return [
+            {
+                "periodo": fila.periodo,
+                "total_notas": int(fila.total_notas or 0),
+                "promedio_general": round(_decimal_to_float(fila.promedio_general), 2),
+                "aprobados": int(fila.aprobados or 0),
+                "reprobados": int(fila.reprobados or 0),
+                "nota_minima": round(_decimal_to_float(fila.nota_minima), 1),
+                "nota_maxima": round(_decimal_to_float(fila.nota_maxima), 1),
+            }
+            for fila in resultados
+        ]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error obteniendo notas por período: {exc}") from exc
+
+
+@router.get("/estudiantes-por-grado")
+def estudiantes_por_grado(db: Session = Depends(get_db)) -> List[Dict]:
     try:
-        # Total de estudiantes activos
-        total_estudiantes = db.query(func.count(Estudiante.id_estudiante))\
-            .filter(Estudiante.fecha_eliminacion.is_(None))\
-            .filter(Estudiante.estado == 'activo')\
-            .scalar() or 0
-        
-        # Total de notas registradas
-        total_notas = db.query(func.count(Nota.id_nota))\
-            .filter(Nota.fecha_eliminacion.is_(None))\
-            .scalar() or 0
-        
-        # Promedio general del sistema
-        promedio_general = db.query(func.avg(Nota.nota))\
-            .filter(Nota.fecha_eliminacion.is_(None))\
-            .scalar() or 0.0
-        
-        # Tasa de aprobación
-        notas_aprobadas = db.query(func.count(Nota.id_nota))\
-            .filter(Nota.fecha_eliminacion.is_(None))\
-            .filter(Nota.nota >= 3.0)\
-            .scalar() or 0
-        
-        tasa_aprobacion = (notas_aprobadas / total_notas * 100) if total_notas > 0 else 0
-        
-        # Año lectivo actual
-        anio_actual = db.query(AnioLectivo)\
-            .filter(AnioLectivo.fecha_eliminacion.is_(None))\
+        query = (
+            db.query(
+                Grado.nombre_grado.label("grado"),
+                func.count(Matricula.id_matricula).label("total_estudiantes"),
+                func.sum(case((Matricula.activo.is_(True), 1), else_=0)).label("estudiantes_activos"),
+                func.sum(case((Matricula.activo.is_(False), 1), else_=0)).label("estudiantes_inactivos"),
+            )
+            .join(Grupo, Matricula.id_grupo == Grupo.id_grupo)
+            .join(Grado, Grupo.id_grado == Grado.id_grado)
+            .filter(Matricula.fecha_eliminacion.is_(None))
+            .filter(Grupo.fecha_eliminacion.is_(None))
+            .filter(Grado.fecha_eliminacion.is_(None))
+            .group_by(Grado.id_grado, Grado.nombre_grado)
+            .order_by(Grado.nombre_grado)
+        )
+
+        resultados = query.all()
+        return [
+            {
+                "grado": fila.grado,
+                "total_estudiantes": int(fila.total_estudiantes or 0),
+                "estudiantes_activos": int(fila.estudiantes_activos or 0),
+                "estudiantes_inactivos": int(fila.estudiantes_inactivos or 0),
+            }
+            for fila in resultados
+        ]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error obteniendo estudiantes por grado: {exc}") from exc
+
+
+@router.get("/rendimiento-asignaturas")
+def rendimiento_asignaturas(db: Session = Depends(get_db)) -> List[Dict]:
+    try:
+        query = (
+            db.query(
+                Asignatura.nombre_asignatura.label("asignatura"),
+                func.count(Calificacion.id_calificacion).label("total_notas"),
+                func.avg(Calificacion.calificacion_numerica).label("promedio"),
+                func.sum(case((Calificacion.calificacion_numerica >= 4.5, 1), else_=0)).label("excelente"),
+                func.sum(case((Calificacion.calificacion_numerica.between(3.5, 4.4999), 1), else_=0)).label("bueno"),
+                func.sum(case((Calificacion.calificacion_numerica.between(3.0, 3.4999), 1), else_=0)).label("aceptable"),
+                func.sum(case((Calificacion.calificacion_numerica < 3.0, 1), else_=0)).label("deficiente"),
+            )
+            .join(Asignatura, Calificacion.id_asignatura == Asignatura.id_asignatura)
+            .filter(Calificacion.fecha_eliminacion.is_(None))
+            .filter(Asignatura.fecha_eliminacion.is_(None))
+            .group_by(Asignatura.id_asignatura, Asignatura.nombre_asignatura)
+            .having(func.count(Calificacion.id_calificacion) > 0)
+            .order_by(func.avg(Calificacion.calificacion_numerica).desc())
+            .limit(5)
+        )
+
+        resultados = query.all()
+        return [
+            {
+                "asignatura": fila.asignatura,
+                "total_notas": int(fila.total_notas or 0),
+                "promedio": round(_decimal_to_float(fila.promedio), 2),
+                "excelente": int(fila.excelente or 0),
+                "bueno": int(fila.bueno or 0),
+                "aceptable": int(fila.aceptable or 0),
+                "deficiente": int(fila.deficiente or 0),
+            }
+            for fila in resultados
+        ]
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error obteniendo rendimiento por asignaturas: {exc}") from exc
+
+
+@router.get("/resumen-general")
+def resumen_general(db: Session = Depends(get_db)) -> Dict:
+    try:
+        total_estudiantes = (
+            db.query(func.count(Matricula.id_matricula))
+            .filter(Matricula.fecha_eliminacion.is_(None))
+            .filter(Matricula.activo.is_(True))
+            .scalar()
+            or 0
+        )
+
+        total_notas = (
+            db.query(func.count(Calificacion.id_calificacion))
+            .filter(Calificacion.fecha_eliminacion.is_(None))
+            .scalar()
+            or 0
+        )
+
+        promedio_general = (
+            db.query(func.avg(Calificacion.calificacion_numerica))
+            .filter(Calificacion.fecha_eliminacion.is_(None))
+            .scalar()
+        )
+
+        notas_aprobadas = (
+            db.query(func.count(Calificacion.id_calificacion))
+            .filter(Calificacion.fecha_eliminacion.is_(None))
+            .filter(Calificacion.calificacion_numerica >= 3.0)
+            .scalar()
+            or 0
+        )
+
+        tasa_aprobacion = (notas_aprobadas / total_notas * 100) if total_notas else 0.0
+
+        anio_actual = (
+            db.query(AnioLectivo)
+            .join(EstadoAnioLectivo, AnioLectivo.estado)
+            .filter(AnioLectivo.fecha_eliminacion.is_(None))
+            .filter(EstadoAnioLectivo.nombre == 'activo')
+            .order_by(AnioLectivo.fecha_inicio.desc())
             .first()
-        
+        )
+
         return {
-            "total_estudiantes": total_estudiantes,
-            "total_notas": total_notas,
-            "promedio_general": round(float(promedio_general), 2),
+            "total_estudiantes": int(total_estudiantes),
+            "total_notas": int(total_notas),
+            "promedio_general": round(_decimal_to_float(promedio_general), 2),
             "tasa_aprobacion": round(tasa_aprobacion, 1),
-            "anio_lectivo_actual": anio_actual.anio if anio_actual else "No definido"
+            "anio_lectivo_actual": anio_actual.anio if anio_actual else "No definido",
         }
-        
-    except Exception as e:
-        logger.error(f"Error obteniendo resumen general: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"Error interno del servidor: {str(e)}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error obteniendo resumen general: {exc}") from exc
+

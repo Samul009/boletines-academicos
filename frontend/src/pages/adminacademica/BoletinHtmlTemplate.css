@@ -1,0 +1,249 @@
+.boletin-html-root {
+  font-family: 'Calibri', 'Arial', sans-serif;
+  background-color: #f5f5f5;
+  padding: 20px;
+  color: #000;
+}
+
+.boletin-html-root * {
+  box-sizing: border-box;
+}
+
+.boletin-html-root .boletin-document {
+  max-width: 950px;
+  margin: 0 auto;
+  background-color: #ffffff;
+  padding: 25px;
+  border: 2px solid #999;
+  position: relative;
+}
+
+.boletin-html-root .boletin-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #999;
+}
+
+.boletin-html-root .boletin-logo {
+  width: 85px;
+  height: 85px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.boletin-html-root .boletin-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.boletin-html-root .boletin-header-center {
+  flex: 1;
+  text-align: center;
+  padding: 0 15px;
+}
+
+.boletin-html-root .boletin-header-title {
+  font-size: 17px;
+  font-weight: bold;
+  color: #777;
+  margin-bottom: 2px;
+  text-transform: uppercase;
+}
+
+.boletin-html-root .boletin-header-subtitle {
+  font-size: 13px;
+  color: #66BB6A;
+  margin-bottom: 5px;
+  font-style: italic;
+}
+
+.boletin-html-root .boletin-header-info {
+  font-size: 10px;
+  color: #666;
+  line-height: 1.4;
+}
+
+.boletin-html-root .boletin-header-info strong {
+  display: block;
+  font-size: 11px;
+  margin-top: 4px;
+  color: #333;
+}
+
+.boletin-html-root .boletin-info-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+  font-size: 10px;
+}
+
+.boletin-html-root .boletin-info-table td {
+  border: 1px solid #999;
+  padding: 6px;
+}
+
+.boletin-html-root .boletin-info-label {
+  font-weight: bold;
+  width: 25%;
+}
+
+.boletin-html-root .boletin-info-large {
+  font-weight: bold;
+  text-transform: uppercase;
+}
+
+.boletin-html-root .boletin-table-wrapper {
+  margin-bottom: 18px;
+  overflow-x: auto;
+}
+
+.boletin-html-root table.boletin-table,
+.boletin-html-root table.boletin-scale-table {
+  width: 100%;
+  border-collapse: collapse;
+  background-color: #ffffff;
+  font-size: 10px;
+}
+
+.boletin-html-root table.boletin-table th,
+.boletin-html-root table.boletin-scale-table th {
+  background-color: #d9e1f2;
+  border: 1px solid #999;
+  padding: 6px 3px;
+  text-align: center;
+  font-weight: bold;
+  color: #000;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+
+.boletin-html-root table.boletin-table td {
+  border: 1px solid #999;
+  padding: 5px 3px;
+  text-align: center;
+  height: 22px;
+  vertical-align: middle;
+}
+
+.boletin-html-root table.boletin-scale-table td {
+  border: 1px solid #999;
+  padding: 6px 5px;
+  font-weight: bold;
+  text-align: left;
+}
+
+.boletin-html-root .boletin-subject-col {
+  text-align: left;
+  font-weight: bold;
+  color: #000;
+  padding-left: 5px;
+}
+
+.boletin-html-root .boletin-intensity-col {
+  width: 32px;
+  text-align: center;
+  font-weight: bold;
+  background-color: #f0f0f0;
+}
+
+.boletin-html-root .boletin-total-row {
+  background-color: #e8ecf0;
+  font-weight: bold;
+}
+
+.boletin-html-root .boletin-separator {
+  border-top: 1px solid #999;
+  margin: 12px 0;
+}
+
+.boletin-html-root .boletin-recommendation {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+  font-size: 11px;
+}
+
+.boletin-html-root .boletin-recommendation td {
+  border: 1px solid #999;
+  padding: 8px;
+}
+
+.boletin-html-root .boletin-recommendation-title {
+  font-weight: bold;
+  width: 35%;
+}
+
+.boletin-html-root .boletin-scale-title {
+  border: 1px solid #999;
+  padding: 8px;
+  text-align: center;
+  font-weight: bold;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+
+.boletin-html-root .boletin-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 180px;
+  margin-top: 45px;
+  text-align: center;
+  font-size: 10px;
+}
+
+.boletin-html-root .boletin-signature-line {
+  border-top: 1px solid #000;
+  padding-top: 35px;
+  font-weight: bold;
+  color: #000;
+  line-height: 1.4;
+  min-height: 60px;
+}
+
+.boletin-html-root .boletin-footer-contact {
+  text-align: center;
+  font-size: 9px;
+  color: #666;
+  margin-top: 25px;
+  padding-top: 12px;
+  border-top: 1px solid #999;
+}
+
+.boletin-html-root .boletin-promedio {
+  font-weight: bold;
+  font-size: 11px;
+  margin-top: 8px;
+}
+
+.boletin-html-root .boletin-page + .boletin-page {
+  margin-top: 40px;
+}
+
+.boletin-html-root .boletin-page-break {
+  page-break-after: always;
+}
+
+.boletin-html-root .boletin-hidden {
+  position: absolute;
+  left: -10000px;
+  top: -10000px;
+  visibility: hidden;
+}
+
+@media print {
+  .boletin-html-root {
+    background-color: #ffffff;
+    padding: 0;
+  }
+
+  .boletin-html-root .boletin-document {
+    border: 1px solid #999;
+  }
+}
+

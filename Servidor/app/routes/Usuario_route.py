@@ -87,7 +87,9 @@ def listar_usuarios(
     username: str | None = None,
     es_docente: bool | None = None,
     # es_director_grupo: bool | None = None,  # Comentado - columna eliminada de la DB
-    user = Depends(require_permission("/usuarios", "ver")),  # ← RUTA
+    
+    user = Depends(require_permission("/usuarios", "ver")),  # ← RUTA, tienes que borrar esra linia de codigo para que puedes crear usuarios 
+    
     db: Session = Depends(get_db)
 ):
     query = db.query(UsuarioDB).filter(UsuarioDB.fecha_eliminacion.is_(None))
